@@ -1,8 +1,8 @@
 module github.com/petercb/k3os-bin
 
-go 1.25.0
+go 1.27.0
 
-toolchain go1.25.1
+toolchain go1.27.5
 
 require (
 	dario.cat/mergo v1.0.2
