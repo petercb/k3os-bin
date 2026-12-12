@@ -18,7 +18,7 @@ require (
 	github.com/u-root/u-root v0.16.0
 	github.com/urfave/cli/v3 v3.9.0
 	golang.org/x/sys v0.51.0
-	golang.org/x/term v0.37.0
+	golang.org/x/term v0.49.0
 	gopkg.in/yaml.v3 v3.0.1
 	pault.ag/go/modprobe v0.1.2
 )
