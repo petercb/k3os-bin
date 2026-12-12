@@ -7,7 +7,7 @@ jobs:
   release:
     executor:
       name: go/default
-      tag: '1.25'
+      tag: '1.27'
     steps:
       - checkout
       - run:
@@ -25,7 +25,7 @@ jobs:
   test:
     executor:
       name: go/default
-      tag: '1.25'
+      tag: '1.27'
     steps:
       - checkout
       - go/mod-download
@@ -40,7 +40,7 @@ jobs:
     machine:
       # Rolling tag accepted: tests are not OS-version-sensitive and we
       # prefer automatic security patches over pinning a dated image.
-      image: ubuntu-2404:current
+      image: ubuntu-2604:current
     steps:
       - checkout
       - run:
@@ -53,7 +53,7 @@ jobs:
 
   qemu-integration:
     docker:
-      - image: cimg/go:1.25
+      - image: cimg/go:1.27
     resource_class: large
     steps:
       - checkout
@@ -89,7 +89,7 @@ jobs:
 
   qemu-integration-disk:
     machine:
-      image: ubuntu-2404:current
+      image: ubuntu-2604:current
     resource_class: large
     steps:
       - checkout
@@ -102,7 +102,7 @@ jobs:
       - run:
           name: Install Go
           command: |
-            GO_VERSION=1.25.1
+            GO_VERSION=1.27.5
             sudo rm -rf /usr/local/go
             curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | sudo tar -C /usr/local -xz
             echo 'export PATH=/usr/local/go/bin:$PATH' >> "$BASH_ENV"
@@ -133,7 +133,7 @@ jobs:
 
   qemu-integration-disk-mbr:
     machine:
-      image: ubuntu-2404:current
+      image: ubuntu-2604:current
     resource_class: large
     steps:
       - checkout
@@ -146,7 +146,7 @@ jobs:
       - run:
           name: Install Go
           command: |
-            GO_VERSION=1.25.1
+            GO_VERSION=1.27.5
             sudo rm -rf /usr/local/go
             curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz" | sudo tar -C /usr/local -xz
             echo 'export PATH=/usr/local/go/bin:$PATH' >> "$BASH_ENV"
