@@ -20,7 +20,7 @@ require (
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.37.0
 	gopkg.in/yaml.v3 v3.0.1
-	pault.ag/go/modprobe v0.1.2
+	pault.ag/go/modprobe v0.2.0
 )
 
 require (
@@ -28,8 +28,8 @@ require (
 	github.com/go-crypt/x v0.4.16 // indirect
 	github.com/klauspost/compress v1.18.7 // indirect
 	github.com/klauspost/pgzip v1.2.6 // indirect
-	github.com/kr/pretty v0.3.1 // indirect
 	github.com/otiai10/mint v1.6.3 // indirect
+	github.com/pierrec/lz4 v2.6.1+incompatible // indirect
 	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/rogpeppe/go-internal v1.14.1 // indirect
 	github.com/siderolabs/gen v0.5.0 // indirect
@@ -38,10 +38,11 @@ require (
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	github.com/vishvananda/netlink v1.3.0 // indirect
 	github.com/vishvananda/netns v0.0.4 // indirect
+	github.com/xi2/xz v0.0.0-20171230120015-48954b6210f8 // indirect
 	go.uber.org/multierr v1.10.0 // indirect
 	go.uber.org/zap v1.27.0 // indirect
 	golang.org/x/sync v0.18.0 // indirect
 	golang.org/x/text v0.31.0 // indirect
 	gopkg.in/check.v1 v1.0.0-20180628173108-788fd7840127 // indirect
-	pault.ag/go/topsort v0.0.0-20160530003732-f98d2ad46e1a // indirect
+	pault.ag/go/topsort v0.1.1 // indirect
 )
