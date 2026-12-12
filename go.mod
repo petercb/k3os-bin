@@ -13,8 +13,8 @@ require (
 	github.com/moby/sys/reexec v0.1.0
 	github.com/otiai10/copy v1.14.1
 	github.com/rekby/mbr v1.2.0
-	github.com/siderolabs/go-blockdevice/v2 v2.0.6
-	github.com/stretchr/testify v1.11.1
+	github.com/siderolabs/go-blockdevice/v2 v2.0.37
+	github.com/stretchr/testify v1.12.1
 	github.com/u-root/u-root v0.16.0
 	github.com/urfave/cli/v3 v3.9.0
 	golang.org/x/sys v0.51.0
@@ -24,24 +24,22 @@ require (
 )
 
 require (
-	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/go-crypt/x v0.4.16 // indirect
-	github.com/klauspost/compress v1.18.7 // indirect
+	github.com/klauspost/compress v1.20.3 // indirect
 	github.com/klauspost/pgzip v1.2.6 // indirect
 	github.com/kr/pretty v0.3.1 // indirect
 	github.com/otiai10/mint v1.6.3 // indirect
-	github.com/pmezard/go-difflib v1.0.0 // indirect
 	github.com/rogpeppe/go-internal v1.14.1 // indirect
-	github.com/siderolabs/gen v0.5.0 // indirect
-	github.com/siderolabs/go-pointer v1.0.0 // indirect
-	github.com/stretchr/objx v0.5.2 // indirect
+	github.com/siderolabs/gen v0.8.8 // indirect
+	github.com/stretchr/objx v0.5.3 // indirect
 	github.com/ulikunitz/xz v0.5.15 // indirect
 	github.com/vishvananda/netlink v1.3.0 // indirect
 	github.com/vishvananda/netns v0.0.4 // indirect
-	go.uber.org/multierr v1.10.0 // indirect
-	go.uber.org/zap v1.27.0 // indirect
-	golang.org/x/sync v0.18.0 // indirect
-	golang.org/x/text v0.31.0 // indirect
+	go.uber.org/multierr v1.11.0 // indirect
+	go.uber.org/zap v1.28.0 // indirect
+	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	golang.org/x/sync v0.24.0 // indirect
+	golang.org/x/text v0.43.0 // indirect
 	gopkg.in/check.v1 v1.0.0-20180628173108-788fd7840127 // indirect
 	pault.ag/go/topsort v0.0.0-20160530003732-f98d2ad46e1a // indirect
 )
