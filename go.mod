@@ -13,7 +13,7 @@ require (
 	github.com/moby/sys/reexec v0.1.0
 	github.com/otiai10/copy v1.14.1
 	github.com/rekby/mbr v1.2.0
-	github.com/siderolabs/go-blockdevice/v2 v2.0.37
+	github.com/siderolabs/go-blockdevice/v2 v2.0.38
 	github.com/stretchr/testify v1.12.1
 	github.com/u-root/u-root v0.16.0
 	github.com/urfave/cli/v3 v3.16.0
@@ -25,7 +25,7 @@ require (
 
 require (
 	github.com/go-crypt/x v0.4.16 // indirect
-	github.com/klauspost/compress v1.20.3 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/klauspost/pgzip v1.2.6 // indirect
 	github.com/otiai10/mint v1.6.3 // indirect
 	github.com/pierrec/lz4 v2.6.1+incompatible // indirect
@@ -39,8 +39,8 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.uber.org/zap v1.28.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/text v0.43.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	gopkg.in/check.v1 v1.0.0-20180628173108-788fd7840127 // indirect
 	pault.ag/go/topsort v0.1.1 // indirect
 )
