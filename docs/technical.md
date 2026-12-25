@@ -2,53 +2,46 @@
 
 ## Overview
 
-The `k3os-bin` project is a Go application that produces a single, statically-linked binary (`k3os`) serving multiple roles in the K3OS Linux distribution. This document defines the engineering patterns, conventions, and technical decisions governing the codebase.
+`k3os-bin` produces a single statically-linked Go binary (`k3os`) that serves several roles in the K3OS Linux distribution: init, run control, configuration applier, installer and upgrader. This document records engineering conventions and key design decisions.
+
+Behavioural requirements live in OpenSpec: capability specs in `openspec/specs/`, in-flight work in `openspec/changes/`. This document does not duplicate them.
 
 ---
 
 ## Technology Stack
 
-| Component | Technology | Version |
-|-----------|-----------|---------|
-| Language | Go | 1.24 |
-| CLI Framework | `urfave/cli` | v1.22.9 (target: v3) |
-| YAML | `gopkg.in/yaml.v3` | v3.0.1 |
-| Config Decode | `go-viper/mapstructure/v2` | v2.5.0 |
-| Config Merge | `dario.cat/mergo` | v1.0.2 |
-| Logging | `log/slog` (stdlib) | - |
-| Module Loading | `pault.ag/go/modprobe` | v0.1.2 |
-| Container Reexec | `moby/moby/pkg/reexec` | v20.10.17 (target: `moby/sys/reexec`) |
-| File Copy | `otiai10/copy` | v1.14.1 |
-| Loop Devices | `internal/loopdev` (golang.org/x/sys/unix ioctls) | - |
-| Network Init | `u-root/pkg/libinit` (vishvananda/netlink) | kernel 6.8+ |
-| Glob Matching | `path` (stdlib) | - |
-| Testing | `stretchr/testify` | v1.11.1 |
-| Linting | `golangci-lint` | v2 |
-| Build/Release | GoReleaser | v2 |
-| CI/CD | CircleCI | v2.1 |
+Versions are authoritative in `go.mod`; this table lists what each dependency is used for.
+
+| Component | Technology |
+|-----------|-----------|
+| Language | Go (see `go` directive in `go.mod`) |
+| CLI framework | `urfave/cli/v3` |
+| YAML | `gopkg.in/yaml.v3` |
+| Config decode | `go-viper/mapstructure/v2` |
+| Config merge | `dario.cat/mergo` |
+| Logging | `log/slog` (stdlib) |
+| Multi-personality dispatch | `github.com/moby/sys/reexec` |
+| Module loading | `pault.ag/go/modprobe` |
+| File copy | `otiai10/copy` |
+| Block device probing / GPT | `siderolabs/go-blockdevice/v2` (`blkid`) |
+| MBR | `rekby/mbr` |
+| Cmdline, network init, loop, RTC | `u-root/u-root` (`pkg/cmdline`, `pkg/libinit`, `pkg/mount/loop`, `pkg/rtc`, `pkg/shlex`) |
+| Password hashing | `go-crypt/crypt` (see `internal/shadow`) |
+| Loop devices | `internal/loopdev` (ioctls via `golang.org/x/sys/unix`) |
+| Testing | `stretchr/testify` |
+| Linting | `golangci-lint` v2 (`.golangci.yaml`) |
+| Build / release | GoReleaser v2, `go-semantic-release` |
+| CI | CircleCI (`.circleci/config.yml`) |
+| Dependency updates | Dependabot (`.github/dependabot.yml`) |
 
 ---
 
 ## Design Principles
 
-### SOLID Principles
-
-- **Single Responsibility**: Each `internal/` package owns exactly one concern (e.g., `mount` only mounts, `hostname` only sets hostnames). The `cc` package orchestrates appliers but delegates to domain packages.
-- **Open/Closed**: The applier pattern in `cc/apply.go` is open for extension (add new `applier` functions) without modifying existing applier logic.
-- **Liskov Substitution**: Introduce interfaces for OS-dependent operations so mocks can substitute real implementations in tests.
-- **Interface Segregation**: Keep interfaces small and focused (e.g., `Mounter`, `ModuleLoader`, `FileWriter`).
-- **Dependency Inversion**: High-level modules (CLI commands, appliers) should depend on abstractions (interfaces), not concrete OS calls.
-
-### DRY (Don't Repeat Yourself)
-
-- Common path construction is centralized in `internal/system` (`RootPath`, `DataPath`, `LocalPath`, `StatePath`).
-- Config reading/merging is centralized in `internal/config`.
-- The applier pattern in `cc/apply.go` provides a uniform error-aggregation mechanism.
-
-### KISS (Keep It Simple, Stupid)
-
-- The binary's multi-personality behavior is achieved through a simple `reexec.Register` + `reexec.Init()` pattern rather than complex plugin systems.
-- Each CLI subcommand is a self-contained function returning a `cli.Command`.
+- **Single responsibility**: each `internal/` package owns one concern. `cc` orchestrates appliers and delegates to domain packages.
+- **Dependency inversion**: OS-dependent operations (filesystem, commands, mounts, modules, sysctl, hostname, block probing, loop devices, partition growing, clock sync, cmdline parsing) are defined as small interfaces in `internal/iface`, with production implementations in `internal/iface/osimpl`. Consumers receive them via struct fields or parameters so tests can substitute fakes.
+- **DRY**: shared path construction lives in `internal/system`; config reading/merging in `internal/config`.
+- **KISS**: one binary, dispatched by `reexec`; each CLI subcommand is a self-contained function returning a `*cli.Command`.
 
 ---
 
@@ -56,330 +49,179 @@ The `k3os-bin` project is a Go application that produces a single, statically-li
 
 ```text
 k3os-bin/
-├── main.go                          # Entry point, reexec registration, CLI bootstrap
-├── go.mod / go.sum                  # Go module definition
-├── docs/                            # Project documentation
-│   ├── PRD.md                       # Product requirements
-│   ├── technical.md                 # This file
-│   ├── architecture.mermaid         # Architecture diagram
-│   └── unit_testing_guideline.md    # Testing conventions
-├── tasks/                           # Implementation plans
-│   └── tasks.md                     # Task tracking
-├── tests/                           # Integration / end-to-end tests (future)
-├── internal/                        # All internal packages (not exported)
-│   ├── cc/                          # Cloud-config applier orchestration
-│   │   ├── apply.go                 # Phase-based applier chains
-│   │   └── funcs.go                 # Individual applier functions
-│   ├── cli/                         # CLI command definitions
-│   │   ├── app/app.go               # Root CLI app setup
-│   │   ├── config/config.go         # `config` subcommand
-│   │   ├── install/install.go       # `install` subcommand
-│   │   ├── rc/rc.go                 # `rc` subcommand (run control)
-│   │   └── upgrade/upgrade.go       # `upgrade` subcommand
-│   ├── cliinstall/                  # Interactive install wizard
-│   │   ├── ask.go                   # User prompts
-│   │   └── install.go               # Install execution
-│   ├── command/command.go           # Shell command execution wrapper
-│   ├── config/                      # Configuration model and I/O
-│   │   ├── config.go                # Data model (CloudConfig, K3OS, Install, etc.)
-│   │   ├── read.go                  # Config reading, merging, cmdline parsing
-│   │   ├── read_cc.go               # Cloud-config data source reading
-│   │   ├── read_test.go             # Existing test
-│   │   ├── write.go                 # Config serialization
-│   │   ├── coerce.go                # Type coercion mappers
-│   │   └── rename.go                # Field name mapping
-│   ├── enterchroot/                 # Chroot/pivot-root for boot
-│   │   ├── enter.go                 # Main enter logic, squashfs mount
-│   │   └── ensureloop.go            # Loop device setup
-│   ├── hostname/hostname.go         # Hostname management
-│   ├── modalias/modalias.go         # Module alias resolution
-│   ├── mode/mode.go                 # Boot mode detection (live/local)
-│   ├── module/module.go             # Kernel module loading
-│   ├── mount/                       # Mount abstraction
-│   │   ├── mount.go                 # Mount/ForceMount/Mounted
-│   │   ├── flags.go                 # Non-Linux flag stubs
-│   │   └── flags_linux.go           # Linux mount flag parsing
-│   ├── questions/questions.go       # Interactive user prompts
-│   ├── ssh/ssh.go                   # SSH authorized key management
-│   ├── sysctl/sysctl.go             # Sysctl application
-│   ├── system/                      # System path constants and component management
-│   │   ├── system.go                # RootPath, DataPath, LocalPath, StatePath
-│   │   └── component.go             # Component version/copy for upgrades
-│   ├── transferroot/transferroot.go # Root filesystem relocation from ramfs
-│   ├── util/                        # Shared utilities
-│   │   ├── util.go                  # File helpers, symlink resolution
-│   │   ├── decode.go                # Base64/gzip decoding
-│   │   └── prompt.go                # Password prompt
-│   ├── version/version.go           # Version variable (set via ldflags)
-│   └── writefile/writefile.go       # File writing with permissions/encoding
-├── .circleci/config.yml             # CI/CD pipeline
-├── .golangci.yaml                   # Linter configuration
-├── .goreleaser.yaml                 # Release configuration
-└── .pre-commit-config.yaml          # Pre-commit hooks
+├── main.go                  # Entry point, reexec registration, init handoff
+├── Makefile                 # build / test / lint / e2e / qemu-* targets
+├── docs/                    # PRD, technical spec, architecture diagram, testing guide
+├── openspec/                # specs/ (current behaviour), changes/ (in-flight work)
+├── e2e/                     # Docker-based end-to-end tests
+├── integration/qemu/        # QEMU boot integration tests (scripts + README)
+└── internal/
+    ├── boot/                # Init sequence (ported from shell scripts)
+    │   ├── init.go          #   top-level orchestration
+    │   ├── bootstrap/       #   early mounts and setup
+    │   ├── modes/           #   live / local / disk / shell mode handlers
+    │   ├── finalize/        #   post-config cleanup, state dirs, ttys, services
+    │   └── testmode/        #   JSON-reporting mode for QEMU integration tests
+    ├── cc/                  # Cloud-config applier chains and applier funcs
+    ├── cli/                 # app, config, install, rc, upgrade subcommands
+    ├── cliinstall/          # Interactive install wizard (ask, install)
+    ├── cmdline/             # Kernel cmdline parsing
+    ├── command/             # Shell command execution wrapper
+    ├── config/              # Config model, readers (files, cmdline, flags, cloud-config), decode, merge, write
+    ├── devpopulate/         # Pure-Go /dev node and by-label symlink population
+    ├── diskutil/            # Partition table detection and GPT/MBR grow
+    ├── enterchroot/         # Squashfs mount, pivot_root and chroot entry
+    ├── flagsource/          # Merge cmdline args + flags file + env into one args slice (u-root pattern)
+    ├── hostname/            # Hostname management
+    ├── iface/               # OS abstraction interfaces
+    │   └── osimpl/          #   production implementations
+    ├── kernel/              # Kernel version query
+    ├── loopdev/             # Loop device attach/detach
+    ├── modalias/            # Module alias resolution
+    ├── mode/                # Boot mode detection (live/local)
+    ├── mount/               # Mount, ForceMount, Mounted, Unmount, mount Pool tracking
+    ├── namespace/           # Declarative Dir/Mount/Device/Symlink creation
+    ├── questions/           # Interactive prompts
+    ├── shadow/              # Pure-Go /etc/shadow password setting
+    ├── ssh/                 # Authorized key management
+    ├── system/              # Path helpers and component version management
+    ├── transferroot/        # Root relocation out of ramfs
+    ├── util/                # Decoding and prompt helpers
+    ├── version/             # Version variable (set via ldflags)
+    ├── virt/                # Virtualization detection (DMI)
+    └── writefile/           # File writing with permissions/encoding
 ```
 
 ---
 
 ## Build System
 
-### Build Command
+Use the Makefile:
 
-```bash
-# Development build
-GOOS=linux go build -o k3os .
+| Target | Purpose |
+|--------|---------|
+| `make build` | `CGO_ENABLED=0 go build -o k3os .` |
+| `make test` | `go test -race -covermode=atomic -failfast ./...` |
+| `make lint` | `golangci-lint run ./...` |
+| `make e2e` | Build and run `e2e/Dockerfile.e2e` |
+| `make qemu-integration` | Boot kernel + initramfs in QEMU (live mode) |
+| `make qemu-integration-disk` / `-disk-mbr` | QEMU boot from GPT / MBR disk image |
+| `make all` | build, test, lint, e2e |
 
-# Production build (matches GoReleaser)
-GOOS=linux CGO_ENABLED=0 go build -ldflags "-s -w -extldflags -static -X github.com/petercb/k3os-bin/internal/version.Version=$(VERSION)" -tags static_build -o k3os .
-```
+See `integration/qemu/README.md` for QEMU prerequisites.
 
-### GoReleaser Configuration
+### GoReleaser
 
-- Produces static binaries for `linux/amd64` and `linux/arm64`
-- Version injected via `-ldflags -X`
-- Archives as `.tar.gz`
-- Releases as drafts with semantic versioning
+- Static binaries for `linux/amd64` and `linux/arm64` (`CGO_ENABLED=0`, `-tags static_build`)
+- Version injected via `-X github.com/petercb/k3os-bin/internal/version.Version`
+- `.tar.gz` archives; draft releases with semantic versioning
+- Open work: add `linux/riscv64` (`openspec/changes/add-riscv64-build`)
 
-### CI/CD Pipeline (CircleCI)
+### CI (CircleCI)
 
-```text
-Workflow: continuous
-  ├── test (all branches)
-  │   ├── checkout
-  │   ├── go mod download
-  │   ├── go test -race -covermode=atomic -failfast
-  │   └── go build + smoke run
-  └── release (master only, requires test)
-      ├── checkout
-      └── go-semantic-release --hooks goreleaser
-```
+- Unit tests (`-race`), build and smoke run on all branches
+- E2E (Docker) and QEMU integration jobs (live, GPT disk, MBR disk)
+- Release on `master` via `go-semantic-release --hooks goreleaser`
 
 ---
 
 ## Coding Conventions
 
-### Go Standards
-
 - **Formatting**: `gofumpt` + `goimports` (enforced by golangci-lint)
-- **Error handling**: Prefer `fmt.Errorf("context: %w", err)` over `errors.Wrap` (modernization target)
-- **Naming**: Follow Go conventions (exported = PascalCase, unexported = camelCase)
-- **Package naming**: Short, single-word, lowercase (e.g., `mount`, `config`, `ssh`)
-- **Constants**: Use `const` blocks; avoid magic numbers
-- **Function length**: Target < 30 lines of code per function
+- **Errors**: wrap with `fmt.Errorf("context: %w", err)`; aggregate with `errors.Join`
+- **Naming**: standard Go conventions; short lowercase package names
+- **Function length**: target under 30 lines; `gocognit` enforces complexity
+- **Logging**: `log/slog`; debug level enabled via `--debug` / `K3OS_DEBUG`; fatal errors logged then `os.Exit(1)`
+- **Platform code**: Linux-only files use `//go:build linux` with `unsupported.go` stubs so the tree compiles on macOS
 
-### Logging
+### Linting
 
-- Use `log/slog` (Go stdlib) for structured logging throughout
-- Debug-level for detailed operational info
-- Error-level for unrecoverable failures (followed by `os.Exit(1)` where fatal)
-- Debug logging is enabled via the `--debug` flag in the CLI app
-
-### Error Handling Patterns
-
-```go
-// Preferred (modern Go)
-if err != nil {
-    return fmt.Errorf("failed to mount %s: %w", target, err)
-}
-
-// Deprecated (to be replaced)
-if err != nil {
-    return errors.Wrapf(err, "failed to mount %s", target)
-}
-```
-
----
-
-## Linting Configuration
-
-Enabled linters (golangci-lint v2):
-
-| Linter | Purpose |
-|--------|---------|
-| `bodyclose` | Ensure HTTP response bodies are closed |
-| `gocognit` | Cognitive complexity limits |
-| `gocritic` | Style and performance suggestions |
-| `govet` (+ shadow) | Correctness checks including variable shadowing |
-| `misspell` | Typo detection |
-| `revive` | Comprehensive Go linting |
-| `unconvert` | Remove unnecessary type conversions |
-| `unparam` | Detect unused function parameters |
-| `unused` | Detect unused code |
-
-Formatters: `gofumpt`, `goimports`
-
-Run with:
-
-```bash
-golangci-lint run --fix ./...
-```
-
-On non-Linux development hosts, run tests and lint inside a Linux environment; see `docs/unit_testing_guideline.md` (Docker section).
+Linters enabled in `.golangci.yaml`: `bodyclose`, `gocognit`, `gocritic`, `govet` (with shadow), `misspell`, `revive`, `testifylint`, `unconvert`, `unparam`, `unused`. Formatters: `gofumpt`, `goimports`.
 
 ---
 
 ## Workflow & Validation
 
-### Git commits
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat`, `fix`, `test`, `docs`, `chore`, `refactor`, ...). Branching is `master` plus short-lived feature branches.
 
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/):
+After changes, run the relevant checks:
 
-```text
-<type>(<optional scope>): <short description>
+| Changed | Command |
+|---------|---------|
+| Go code | `make test` and `make lint` |
+| Markdown | `markdownlint-cli2 "**/*.md" "#node_modules"` |
+| YAML | `yamlfmt .` and `yamllint .` |
+| `.circleci/config.yml` | `circleci config validate` |
 
-<optional body>
-```
-
-Common types:
-
-| Type | Use for |
-|------|---------|
-| `feat` | New behavior or capability |
-| `fix` | Bug fixes |
-| `test` | Tests only (adding or updating tests, test tooling) |
-| `docs` | Documentation only |
-| `chore` | Tooling, dependencies, CI, housekeeping |
-| `refactor` | Code changes that are not fixes or features |
-
-Examples:
-
-```text
-test: add testify smoke tests for version package
-
-docs: document Docker-based test runs on macOS
-```
-
-Match existing history in the repository (for example `feat:`, `fix:`, `doc:`). Prefer `docs:` for documentation-only changes; `doc:` appears in older commits.
-
-Branching uses `master` only (no long-lived `develop` branch). Feature branches: `feature/<task-id>-<short-slug>`.
-
-To maintain consistency and correctness across documentation, configuration, and CI/CD pipelines, the following validation commands must be executed after making changes:
-
-### Markdown Files
-
-After modifying any Markdown (`.md`) files, run:
-
-```bash
-markdownlint-cli2 "**/*.md" "#node_modules"
-```
-
-### YAML Files
-
-After modifying any YAML (`.yaml` or `.yml`) files, format and lint them:
-
-```bash
-yamlfmt .
-yamllint .
-```
-
-### CircleCI Configuration
-
-After modifying `.circleci/config.yml` or related CI config files, validate the configuration:
-
-```bash
-circleci config validate
-```
+Pre-commit hooks (`.pre-commit-config.yaml`) cover file hygiene, yamlfmt/yamllint, `go mod tidy`, markdownlint and CircleCI validation.
 
 ---
 
 ## Key Design Patterns
 
-### Multi-Personality Binary (Reexec Pattern)
+### Multi-Personality Binary (Reexec)
 
-The binary registers handlers for different `argv[0]` values:
+`main.go` registers `reexec` handlers keyed on `argv[0]`:
 
-- `/init` → live boot initrd sequence
-- `/sbin/init` → local boot initrd sequence
-- `enter-root` → chroot entry
-- `k3os` → CLI app with subcommands
+- `/init` — live boot (kernel starts the binary as init)
+- `/sbin/init` — local boot
+- `enter-root` — chroot entry (re-executed by `enterchroot`)
+- anything else — the `k3os` CLI app; if `argv[0]` matches a subcommand name, it is run as that subcommand
 
-This allows a single binary to serve multiple roles via symlinks.
+The init path pivots into the chroot, then re-enters `initrd()` post-chroot (detected via the `/.base` sentinel) to run the Go init sequence in `internal/boot` (see `openspec/specs/boot-init-sequence/spec.md`).
 
-### Applier Chain Pattern
+### Declarative Namespace Creation
 
-Cloud-config application uses a chain-of-responsibility pattern:
+`internal/namespace` defines `Creator` elements (`Dir`, `Mount`, device nodes, symlinks) that are applied in order, optionally recording mounts in a `mount.Pool` so they can be unmounted in reverse order. Boot code describes the desired filesystem layout as data rather than imperative syscalls.
 
-```go
-type applier func(cfg *config.CloudConfig) error
+### Applier Chain
 
-func runApplies(cfg *config.CloudConfig, appliers ...applier) error {
-    // Collects all errors, returns as MultiError
-}
-```
-
-Different boot phases compose different applier chains:
+`cc.Applier` holds injected dependencies (`iface.*`, `shadow.PasswordSetter`) and composes phase-specific chains of `func(*config.CloudConfig) error`; all errors are collected with `errors.Join`:
 
 - `InitApply`: modules, sysctls, hostname, write-files, environment, initcmd
-- `BootApply`: data sources + init appliers + DNS, WiFi, passwords, SSH, k3s, bootcmd
+- `BootApply`: data sources, init appliers, DNS, WiFi, passwords, SSH, k3s, bootcmd
 - `InstallApply`: k3s with restart
 - `RunApply`: full set including runcmd
 
-### Config Merging Strategy
+### Config Merging
 
-Configuration is read from multiple sources and merged in priority order:
+Sources are merged in priority order:
 
 1. System config (`/k3os/system/config.yaml`)
 2. Local config (`/var/lib/rancher/k3os/config.yaml`)
 3. Config directory (`/var/lib/rancher/k3os/config.d/*.yaml`)
 4. Cloud-config data sources
-5. Kernel command line parameters (`k3os.*`)
+5. Kernel command line (`k3os.*`)
 
-The `go-viper/mapstructure/v2` library provides struct decoding with custom hooks for type coercion (string to bool, string to []string, map normalization) and fuzzy field name matching. `dario.cat/mergo` handles deep map merging with override semantics.
+`mapstructure/v2` decodes into structs with custom hooks (string to bool, string to slice, key normalization); `mergo` performs deep map merges with override semantics.
 
 ### Component Version Management
 
-Upgrades use a symlink-based version scheme:
+Upgrades use a symlink scheme under `/k3os/system/<component>/`: `current` and `previous` point at versioned directories. `CopyComponent` swaps `current` and preserves `previous` for rollback.
 
-```text
-/k3os/system/<component>/
-  ├── current -> v1.2.3/
-  ├── previous -> v1.2.2/
-  ├── v1.2.3/
-  └── v1.2.2/
-```
+### Disk Handling
 
-`CopyComponent` atomically swaps `current` to the new version while preserving `previous` for rollback.
+`internal/diskutil` detects the partition table type and grows partitions for GPT (go-blockdevice) and MBR (`rekby/mbr`) via `iface.PartitionGrower`. Block device probing goes through `iface.BlockProber`, backed by go-blockdevice `blkid`.
 
----
+### Cgroups
 
-## Interfaces for Testability (To Be Introduced)
-
-To enable unit testing of OS-dependent code, introduce interfaces:
-
-```go
-// internal/mount
-type Mounter interface {
-    Mount(device, target, mType, options string) error
-    Mounted(target string) (bool, error)
-}
-
-// internal/module
-type ModuleLoader interface {
-    LoadModules(cfg *config.CloudConfig) error
-}
-
-// internal/sysctl
-type SysctlApplier interface {
-    ConfigureSysctl(cfg *config.CloudConfig) error
-}
-```
-
-These enable `testify/mock` implementations for isolated unit testing.
+`k3os rc` mounts the cgroup v2 unified hierarchy.
 
 ---
 
 ## Security Considerations
 
-- Most operations require root (`os.Getuid() == 0` checks)
-- SSH keys are written with restrictive permissions (`0600` for keys, `0700` for `.ssh`)
-- Password hashing uses `chpasswd` system command
-- Static binary with no CGO eliminates native library attack surface
-- Config files may contain sensitive data (WiFi passphrases, tokens) — handle with care
+- Most operations require root
+- SSH keys written with `0600`, `.ssh` with `0700`
+- Passwords hashed in pure Go (`internal/shadow`), no `chpasswd` shell-out
+- Static, CGO-free binary eliminates native library attack surface
+- Config may contain secrets (WiFi passphrases, tokens); do not log them
 
 ---
 
 ## Performance Considerations
 
-- Binary is statically linked (~13MB) for fast load without dynamic linking
-- Boot path is critical — minimize I/O and syscalls in `transferroot` and `enterchroot`
-- Module loading checks `/proc/modules` first to avoid redundant `modprobe` calls
-- Config merging happens once at boot, not on every access
+- Static binary for fast load
+- Boot path is critical: minimize I/O and syscalls in `transferroot`, `enterchroot` and `internal/boot`
+- Module loading checks `/proc/modules` before invoking modprobe
+- Config is merged once at boot

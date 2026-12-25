@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document defines the testing strategy, conventions, and tooling for the `k3os-bin` project. The goal is to achieve ≥60% unit test coverage across `internal/` packages while maintaining a fast, reliable test suite that can run in CI and on developer machines (including macOS).
+This document defines the testing strategy, conventions, and tooling for the `k3os-bin` project. The goal is a fast, reliable test suite that runs in CI and on developer machines (including macOS), with OS-dependent code isolated behind interfaces. Beyond unit tests there are Docker e2e tests (`make e2e`, `e2e/`) and QEMU integration tests (`make qemu-integration*`, `integration/qemu/README.md`).
 
 ---
 
@@ -15,8 +15,7 @@ This document defines the testing strategy, conventions, and tooling for the `k3
 | `testing` (stdlib) | Test runner and benchmarks | Built-in |
 | `testify/assert` | Rich assertions with readable failure messages | `github.com/stretchr/testify/assert` |
 | `testify/require` | Assertions that stop test execution on failure | `github.com/stretchr/testify/require` |
-| `testify/mock` | Interface-based mocking | `github.com/stretchr/testify/mock` |
-| `testify/suite` | Test suites with setup/teardown (optional) | `github.com/stretchr/testify/suite` |
+| `testify/mock` | Interface-based mocking (some packages) | `github.com/stretchr/testify/mock` |
 
 ### When to Use `assert` vs `require`
 
@@ -40,13 +39,17 @@ func TestReadConfig(t *testing.T) {
 
 This project targets Linux only. Several packages (for example `internal/mount`) use Linux-specific APIs, so the full test suite must run on Linux.
 
-On Linux hosts, run tests directly (no `GOOS` prefix required). CircleCI uses the same commands.
+On Linux hosts, run tests directly (no `GOOS` prefix required). CircleCI uses the same commands. Linux-only code has `unsupported.go` stubs so many packages also build and test on macOS.
 
 On **macOS and Windows**, setting `GOOS=linux` cross-compiles test binaries for Linux but **does not run them** on the host (`exec format error`). Use Docker (below) or a Linux VM to execute tests locally.
 
 ### Running Tests (Linux)
 
 ```bash
+# Makefile shortcuts
+make test    # go test -race -covermode=atomic -failfast ./...
+make lint    # golangci-lint run ./...
+
 # Run all tests
 go test ./...
 
@@ -69,28 +72,28 @@ go tool cover -html=coverage.out
 
 ### Running Tests in Docker (macOS / Windows)
 
-Use the Go image version that matches `go` in `go.mod` (currently **1.24**). Mount the repository at `/app` and run tests inside the container:
+Use the Go image version that matches `go` in `go.mod` (see `go.mod`; CI uses `cimg/go:1.27`). Mount the repository at `/app` and run tests inside the container:
 
 ```bash
 # From the repository root on the host
-docker run --rm -v "$(pwd)":/app -w /app golang:1.24-bookworm \
+docker run --rm -v "$(pwd)":/app -w /app golang:1.27-bookworm \
   go test -race -covermode=atomic -failfast ./...
 ```
 
 Package-scoped runs:
 
 ```bash
-docker run --rm -v "$(pwd)":/app -w /app golang:1.24-bookworm \
+docker run --rm -v "$(pwd)":/app -w /app golang:1.27-bookworm \
   go test -v ./internal/config/...
 
-docker run --rm -v "$(pwd)":/app -w /app golang:1.24-bookworm \
+docker run --rm -v "$(pwd)":/app -w /app golang:1.27-bookworm \
   go test -v ./internal/version/...
 ```
 
 Build verification (matches CI):
 
 ```bash
-docker run --rm -v "$(pwd)":/app -w /app golang:1.24-bookworm \
+docker run --rm -v "$(pwd)":/app -w /app golang:1.27-bookworm \
   sh -c 'CGO_ENABLED=0 go build -o /dev/null .'
 ```
 
@@ -104,7 +107,7 @@ On Linux, or inside the same Docker image:
 
 ```bash
 # Run linter with auto-fix
-golangci-lint run --fix --new-from-rev=HEAD ./...
+golangci-lint run --fix --new-from-rev=HEAD ./...   # fix is also on by default in .golangci.yaml
 
 # Run linter without auto-fix (CI mode)
 golangci-lint run ./...
@@ -126,13 +129,12 @@ All test files live alongside the code they test, following Go conventions:
 
 ```text
 internal/config/
-├── config.go
 ├── read.go
 ├── read_test.go      # Tests for config reading
 ├── write.go
 ├── write_test.go     # Tests for config writing
-├── coerce.go
-└── coerce_test.go    # Tests for type coercion
+├── merge_test.go
+└── decode.go / decode_test.go
 ```
 
 ### Naming
@@ -143,7 +145,7 @@ internal/config/
 | Test function | `Test<Function>` or `Test<Function>_<scenario>` |
 | Table-driven sub-test | `t.Run("<scenario>", ...)` |
 | Test helper | `testHelper<Name>(t *testing.T, ...)` with `t.Helper()` |
-| Mock type | `Mock<Interface>` |
+| Mock/fake type | `Mock<Interface>` (testify) or a hand-written fake in `mock_test.go` / `*_mock_test.go` |
 | Fixture file | `testdata/<name>.yaml` |
 
 ### Example Test Structure
@@ -178,7 +180,7 @@ func TestReadConfig_MergesMultipleSources(t *testing.T) {
 Use table-driven tests for functions with multiple input/output scenarios:
 
 ```go
-func TestToYAMLKey(t *testing.T) {
+func TestCamelToSnake(t *testing.T) {
     tests := []struct {
         name     string
         input    string
@@ -199,7 +201,7 @@ func TestToYAMLKey(t *testing.T) {
 
     for _, tc := range tests {
         t.Run(tc.name, func(t *testing.T) {
-            result := convert.ToYAMLKey(tc.input)
+            result := camelToSnake(tc.input)
             assert.Equal(t, tc.expected, result)
         })
     }
@@ -220,27 +222,22 @@ Many packages in this project interact directly with the OS (mount syscalls, fil
 
 ### Interface Pattern
 
+OS-dependent operations are defined as small interfaces in `internal/iface` (`FileSystem`, `CommandRunner`, `Mounter`, `ModuleLoader`, `SysctlApplier`, `HostnameSetter`, `BlockProber`, `LoopAttacher`, `PartitionGrower`, `ClockSyncer`, `CmdlineParser`, ...). Production implementations live in `internal/iface/osimpl`. Consumers (for example `cc.Applier`) hold interface fields, so tests inject fakes.
+
 ```go
-// internal/mount/mount.go
+// internal/iface/iface.go
 type Mounter interface {
     Mount(device, target, mType, options string) error
     ForceMount(device, target, mType, options string) error
     Mounted(target string) (bool, error)
-}
-
-// Real implementation
-type LinuxMounter struct{}
-
-func (m *LinuxMounter) Mount(device, target, mType, options string) error {
-    // ... actual syscall implementation ...
 }
 ```
 
 ### Mock Pattern
 
 ```go
-// internal/mount/mock_mounter_test.go
-package mount
+// internal/cc/*_mock_test.go
+package cc
 
 import "github.com/stretchr/testify/mock"
 
@@ -277,40 +274,23 @@ func TestUpgradeComponent_MountsBeforeCopy(t *testing.T) {
 
 ## Test Categories
 
-### Pure Logic Tests (Priority: High)
+### Pure Logic Tests
 
-These packages can be tested without mocking — they have no OS dependencies:
+No OS dependencies; test directly: `config` (decode, merge, write, helpers), `system` path helpers, `version`, `mode` (with temp files), `cmdline`, `flagsource`, `diskutil` partition-table logic, `mount` pool and device resolution.
 
-| Package | What to Test |
-|---------|-------------|
-| `config/coerce.go` | Type coercion mappers (string→bool, string→[]string) |
-| `config/rename.go` | Field name mapping |
-| `config/config.go` | Data model validation, `Debug()` function |
-| `config/write.go` | YAML serialization, key conversion |
-| `system/system.go` | Path construction (`RootPath`, `DataPath`, etc.) |
-| `version/version.go` | Version variable |
-| `mode/mode.go` | Mode detection (with temp files) |
+### I/O-Dependent Tests (use fakes)
 
-### I/O-Dependent Tests (Priority: High, requires mocking)
+| Package | Strategy |
+|---------|----------|
+| `config` readers | `testdata/` fixtures and `t.TempDir()` |
+| `cc` appliers | Inject fakes for `FileSystem`, `CommandRunner`, `ModuleLoader`, `SysctlApplier`, `Mounter`, `HostnameSetter`, `PasswordSetter` |
+| `boot/bootstrap`, `boot/modes`, `boot/finalize` | Fakes from `mock_test.go` in each package |
+| `hostname`, `ssh`, `writefile`, `shadow` | Temp directories and fake filesystems |
+| `iface/osimpl`, `devpopulate`, `loopdev` | Temp directories; Linux-specific paths guarded by build tags |
 
-| Package | What to Test | Mock Strategy |
-|---------|-------------|---------------|
-| `config/read.go` | Config reading, merging, cmdline parsing | Mock file readers, use `testdata/` fixtures |
-| `cc/funcs.go` | Each applier function | Mock file writers, command execution |
-| `module/module.go` | Module loading | Mock `/proc/modules` reader, mock modprobe |
-| `sysctl/sysctl.go` | Sysctl application | Mock file writer |
-| `hostname/hostname.go` | Hostname setting | Mock `os.WriteFile` |
-| `ssh/ssh.go` | SSH key management | Mock file system operations |
-| `writefile/writefile.go` | File writing with encoding | Use temp directories |
+### System-Level Tests (Linux + root)
 
-### System-Level Tests (Priority: Medium, Linux-only)
-
-| Package | What to Test | Constraints |
-|---------|-------------|-------------|
-| `mount/` | Mount/unmount operations | Requires Linux + root |
-| `enterchroot/` | Chroot entry and squashfs mount | Requires Linux + root |
-| `transferroot/` | Root filesystem relocation | Requires Linux + root |
-| `cli/rc/` | Run control (full boot sequence) | Requires Linux + root |
+Code that performs real mounts, pivot_root, loop devices or boots a kernel is covered by the Docker e2e tests and the QEMU integration tests rather than unit tests: `enterchroot`, `transferroot`, `namespace` mounts, `boot/` end to end. Use `boot/testmode` for JSON-reporting runs under QEMU.
 
 Use build tags for Linux-only tests:
 
@@ -327,29 +307,20 @@ package mount
 Store test fixtures in `testdata/` directories within each package:
 
 ```text
-internal/config/
+internal/<pkg>/
 ├── testdata/
-│   ├── basic_config.yaml
-│   ├── merged_config.yaml
-│   ├── cloud_config.yaml
-│   └── cmdline.txt
-├── config.go
-├── read.go
-└── read_test.go
+│   └── <fixture>.yaml
+├── <file>.go
+└── <file>_test.go
 ```
 
 Go's `go test` automatically excludes `testdata/` from compilation.
 
 ---
 
-## Coverage Requirements
+## Coverage
 
-| Scope | Target | Notes |
-|-------|--------|-------|
-| Overall `internal/` | ≥60% | Measured by CI |
-| Pure logic packages | ≥80% | `config/coerce`, `config/write`, `system/system` |
-| Applier functions | ≥60% | `cc/funcs.go` |
-| System-level packages | Best effort | `mount`, `enterchroot`, `transferroot` |
+Coverage is collected with `-covermode=atomic` in CI. There is no enforced numeric threshold; aim to cover pure-logic packages thoroughly and new code with tests. System-level packages rely on e2e and QEMU coverage.
 
 ### Coverage Commands
 
@@ -370,22 +341,13 @@ go tool cover -html=coverage.out -o coverage.html
 
 ## CI Integration
 
-Tests run in CircleCI on every push:
+CircleCI (`.circleci/config.yml`) runs on every push:
 
-```yaml
-- go/test:
-    covermode: atomic
-    failfast: true
-    race: true
-```
-
-### CI Test Requirements
-
-1. All tests must pass (`-failfast`)
-2. Race detector enabled (`-race`)
-3. Atomic coverage mode (`-covermode=atomic`)
-4. Build must succeed after tests
-5. Linter must pass with zero issues
+1. Unit tests: `go test -race -covermode=atomic -failfast ./...`
+2. Build and smoke run
+3. Docker e2e tests (`make e2e`)
+4. QEMU integration jobs (live, GPT disk, MBR disk)
+5. Linter (`make lint`) must pass with zero issues
 
 ---
 

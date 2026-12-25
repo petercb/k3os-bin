@@ -8,59 +8,84 @@ graph TD
 
     subgraph "Init Boot Path"
         TR["transferroot<br/>Relocate()"]
-        MNT_INIT["mount<br/>remount / rw"]
         EC["enterchroot<br/>Mount() / Enter()"]
         EL["enterchroot<br/>ensureloop"]
+        BOOT["boot/init.go<br/>init orchestration"]
+        BSTRAP["boot/bootstrap"]
+        MODES["boot/modes<br/>live local disk shell"]
+        FIN["boot/finalize"]
+        TESTMODE["boot/testmode<br/>QEMU test reporting"]
     end
 
     subgraph "CLI Layer"
         APP["cli/app<br/>New()"]
-        CMD_RC["cli/rc<br/>Command()"]
-        CMD_CFG["cli/config<br/>Command()"]
-        CMD_INST["cli/install<br/>Command()"]
-        CMD_UPG["cli/upgrade<br/>Command()"]
+        CMD_RC["cli/rc"]
+        CMD_CFG["cli/config"]
+        CMD_INST["cli/install"]
+        CMD_UPG["cli/upgrade"]
     end
 
     subgraph "Cloud-Config Engine"
-        CC_APPLY["cc/apply.go<br/>RunApply BootApply<br/>InitApply InstallApply"]
-        CC_FUNCS["cc/funcs.go<br/>ApplyModules<br/>ApplySysctls<br/>ApplyHostname<br/>ApplyDNS ApplyWifi<br/>ApplyPassword<br/>ApplySSHKeys<br/>ApplyWriteFiles<br/>ApplyEnvironment<br/>ApplyRuncmd<br/>ApplyInstall<br/>ApplyK3S*"]
+        CC_APPLY["cc/apply.go<br/>Applier chains<br/>Init Boot Install Run"]
+        CC_FUNCS["cc/funcs.go<br/>Apply* functions"]
     end
 
     subgraph "Configuration"
-        CFG_MODEL["config/config.go<br/>CloudConfig K3OS<br/>Install Wifi File"]
-        CFG_READ["config/read.go<br/>ReadConfig()<br/>cmdline + merge"]
+        CFG_MODEL["config/config.go<br/>CloudConfig model"]
+        CFG_READ["config/read.go<br/>ReadConfig()"]
         CFG_READCC["config/read_cc.go<br/>cloud-config sources"]
-        CFG_WRITE["config/write.go<br/>Write() ToBytes()"]
-        CFG_COERCE["config/coerce.go<br/>type coercion"]
-        CFG_RENAME["config/rename.go<br/>field mapping"]
+        CFG_CMDLINE["config/cmdline_reader.go<br/>flags_reader.go"]
+        CFG_DECODE["config/decode.go<br/>merge.go<br/>mapstructure + mergo"]
+        CFG_WRITE["config/write.go"]
     end
 
-    subgraph "System Services"
-        SYS["system/system.go<br/>RootPath DataPath<br/>LocalPath StatePath"]
-        COMP["system/component.go<br/>CopyComponent<br/>version symlinks"]
-        MOD["module/module.go<br/>LoadModules()"]
-        MODAL["modalias/modalias.go<br/>Init() Load()"]
-        SYSCTL["sysctl/sysctl.go<br/>ConfigureSysctl()"]
-        HOST["hostname/hostname.go<br/>SetHostname()"]
-        SSH["ssh/ssh.go<br/>SetAuthorizedKeys()"]
-        WF["writefile/writefile.go<br/>WriteFiles()"]
-        CMD["command/command.go<br/>Execute()"]
+    subgraph "OS Abstraction"
+        IFACE["iface<br/>FileSystem CommandRunner<br/>Mounter ModuleLoader ..."]
+        OSIMPL["iface/osimpl<br/>production implementations"]
+    end
+
+    subgraph "Domain Services"
+        SYS["system<br/>paths + CopyComponent"]
+        MODAL["modalias"]
+        HOST["hostname"]
+        SSH["ssh"]
+        SHADOW["shadow<br/>passwords"]
+        WF["writefile"]
+        CMD["command"]
+        DEVPOP["devpopulate<br/>/dev nodes + by-label"]
+        DISK["diskutil<br/>GPT/MBR grow"]
+        LOOP["loopdev"]
+        NS["namespace<br/>declarative Dir/Mount/Dev/Symlink"]
+        MOUNT["mount<br/>Mount Unmount Pool"]
     end
 
     subgraph "Utilities"
-        MOUNT["mount/<br/>Mount() ForceMount()<br/>Mounted() flags"]
-        MODE["mode/mode.go<br/>Get()"]
-        VER["version/version.go<br/>Version"]
-        UTIL["util/<br/>decode prompt"]
-        QUEST["questions/<br/>Prompt* functions"]
-        CLIINST["cliinstall/<br/>ask.go install.go"]
+        MODE["mode"]
+        VIRT["virt"]
+        KERNEL["kernel"]
+        CMDLINE["cmdline"]
+        VER["version"]
+        UTIL["util"]
+        QUEST["questions"]
+        CLIINST["cliinstall"]
     end
 
     %% Init boot path
     MAIN -->|"/init /sbin/init"| TR
-    TR --> MNT_INIT
-    MNT_INIT --> EC
+    TR --> EC
     EC --> EL
+    EC -->|"post-chroot"| BOOT
+    BOOT --> BSTRAP
+    BOOT --> MODES
+    BOOT --> FIN
+    BOOT --> TESTMODE
+    BSTRAP --> NS
+    NS --> MOUNT
+    EC --> MOUNT
+    EL --> LOOP
+    MODES --> DISK
+    MODES --> DEVPOP
+    FIN --> CC_APPLY
 
     %% CLI dispatch
     MAIN -->|"argv[0] = k3os"| APP
@@ -68,51 +93,52 @@ graph TD
     APP --> CMD_CFG
     APP --> CMD_INST
     APP --> CMD_UPG
+    APP --> VER
 
     %% Config command flow
     CMD_CFG --> CFG_READ
     CFG_READ --> CFG_MODEL
     CFG_READ --> CFG_READCC
-    CFG_READ --> CFG_COERCE
-    CFG_READ --> CFG_RENAME
-    CMD_CFG -->|"--initrd"| CC_APPLY
-    CMD_CFG -->|"--boot"| CC_APPLY
-    CMD_CFG -->|"--install"| CC_APPLY
+    CFG_READ --> CFG_CMDLINE
+    CFG_READ --> CFG_DECODE
+    CFG_CMDLINE --> CMDLINE
+    CMD_CFG -->|"--initrd --boot --install"| CC_APPLY
     CMD_CFG -->|"--dump"| CFG_WRITE
 
     %% Cloud-config appliers
     CC_APPLY --> CC_FUNCS
-    CC_FUNCS --> MOD
-    CC_FUNCS --> SYSCTL
-    CC_FUNCS --> HOST
+    CC_FUNCS --> IFACE
+    CC_FUNCS --> SHADOW
     CC_FUNCS --> SSH
     CC_FUNCS --> WF
+    CC_FUNCS --> HOST
     CC_FUNCS --> CMD
+    IFACE -.-> OSIMPL
+    OSIMPL --> MOUNT
+    OSIMPL --> MODAL
+    OSIMPL --> DISK
 
     %% RC command
-    CMD_RC --> MOUNT
+    CMD_RC --> NS
+    CMD_RC --> DEVPOP
     CMD_RC --> MODAL
 
     %% Upgrade command
-    CMD_UPG --> COMP
+    CMD_UPG --> SYS
     CMD_UPG --> MOUNT
-    COMP --> SYS
 
     %% Install command
     CMD_INST --> MODE
     CMD_INST --> CLIINST
     CLIINST --> QUEST
     CLIINST --> CFG_READ
+    CLIINST --> DISK
 
     %% Shared dependencies
     CFG_READ --> SYS
-    MOD -.-> CFG_MODEL
-    SYSCTL -.-> CFG_MODEL
-    MODAL --> MOD
-    EC --> MOUNT
-
-    %% Version
-    APP --> VER
+    MODE --> VIRT
+    MODES --> MODE
+    MODES --> KERNEL
 
     %% Styling
     classDef entry fill:#4a90d9,stroke:#2c5f8a,color:#fff
@@ -120,13 +146,15 @@ graph TD
     classDef cli fill:#6ab04c,stroke:#4a8a3c,color:#fff
     classDef cc fill:#be2edd,stroke:#8e1ea0,color:#fff
     classDef config fill:#f0932b,stroke:#c07020,color:#fff
+    classDef abstraction fill:#e55039,stroke:#b33a2a,color:#fff
     classDef service fill:#22a6b3,stroke:#1a8a90,color:#fff
     classDef util fill:#95a5a6,stroke:#7f8c8d,color:#fff
 
     class MAIN entry
-    class TR,MNT_INIT,EC,EL boot
+    class TR,EC,EL,BOOT,BSTRAP,MODES,FIN,TESTMODE boot
     class APP,CMD_RC,CMD_CFG,CMD_INST,CMD_UPG cli
     class CC_APPLY,CC_FUNCS cc
-    class CFG_MODEL,CFG_READ,CFG_READCC,CFG_WRITE,CFG_COERCE,CFG_RENAME config
-    class SYS,COMP,MOD,MODAL,SYSCTL,HOST,SSH,WF,CMD service
-    class MOUNT,MODE,VER,UTIL,QUEST,CLIINST util
+    class CFG_MODEL,CFG_READ,CFG_READCC,CFG_CMDLINE,CFG_DECODE,CFG_WRITE config
+    class IFACE,OSIMPL abstraction
+    class SYS,MODAL,HOST,SSH,SHADOW,WF,CMD,DEVPOP,DISK,LOOP,NS,MOUNT service
+    class MODE,VIRT,KERNEL,CMDLINE,VER,UTIL,QUEST,CLIINST util

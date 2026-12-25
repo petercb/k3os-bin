@@ -2,142 +2,81 @@
 
 ## Product Vision
 
-The `k3os-bin` project produces the core `k3os` binary used by the [K3OS](https://github.com/petercb/k3os) Linux distribution. This single, statically-linked binary serves as the Swiss-army knife of the OS: it is the init program, the configuration applier, the upgrade orchestrator, and the run-control manager. By consolidating these responsibilities into one binary with a multi-personality design (via `reexec`), K3OS achieves a minimal, container-optimized OS footprint that "boots to k3s so you don't have to."
+`k3os-bin` produces the core `k3os` binary used by the [K3OS](https://github.com/petercb/k3os) Linux distribution. This single, statically-linked binary is the init program, configuration applier, upgrade orchestrator and run-control manager. A multi-personality design (via `reexec`) gives K3OS a minimal, container-optimized footprint that "boots to k3s so you don't have to."
 
-The current phase focuses on **modernization**, **improved test coverage**, and **selective feature enhancements** to ensure the codebase remains maintainable, robust, and ready for future expansion (e.g., riscv64 support, potential shell-init incorporation).
+The early-userspace init sequence, previously shell scripts, is now implemented in Go (`internal/boot`). Current work focuses on keeping the codebase maintainable and tested, plus a small number of enhancements.
+
+Detailed behavioural requirements are maintained as OpenSpec specs in `openspec/specs/`; in-flight work is tracked in `openspec/changes/`. This PRD states scope and intent only. Engineering conventions are in [technical.md](technical.md).
 
 ---
 
 ## Goals & Success Criteria
 
-| # | Goal | Success Criteria |
-|---|------|-----------------|
-| 1 | **Modernize dependencies** | Upgrade Go version (≥1.22), migrate `urfave/cli` v1→v3, replace deprecated packages |
-| 2 | **Improve test coverage** | Achieve ≥60% unit test coverage across `internal/` packages, with interface-based mocking for OS-dependent code |
-| 3 | **Establish development workflow** | CI pipeline runs tests, linting, and builds on every push; semantic release on `master` |
-| 4 | **Maintain backward compatibility** | Existing `config.yaml` schemas continue to work without migration |
-| 5 | **Prepare for future architectures** | Build infrastructure supports adding `linux/riscv64` without structural changes |
-| 6 | **Documentation** | Complete PRD, technical spec, architecture diagram, and testing guidelines |
+| # | Goal | Status / Success Criteria |
+|---|------|---------------------------|
+| 1 | Modern dependencies | Done: current Go, `urfave/cli/v3`, `moby/sys/reexec`, `slog`, stdlib errors; legacy `rancher/mapper`, logrus and `pkg/errors` removed. Dependabot keeps them current. |
+| 2 | Test coverage | Unit tests across `internal/` with interface-based fakes for OS-dependent code, Docker e2e tests and QEMU integration tests |
+| 3 | Development workflow | CI runs tests, lint, e2e and QEMU integration on every push; semantic release on `master` |
+| 4 | Backward compatibility | Existing `config.yaml` schemas continue to work without migration |
+| 5 | Future architectures | Add `linux/riscv64` (open: `add-riscv64-build`) |
+| 6 | Documentation | Accurate PRD, technical spec, architecture diagram, testing guidelines, OpenSpec specs |
 
 ---
 
-## User Personas / Stakeholders
+## User Personas
 
 | Persona | Description |
 |---------|-------------|
-| **Distribution Maintainer** (primary) | Builds and maintains the K3OS distribution; directly develops and tests this binary |
-| **K3OS End User** | Operators who configure K3OS via `config.yaml` and interact with `k3os` CLI commands |
-| **CI/CD System** | Automated pipelines that build, test, and release the binary |
+| **Distribution Maintainer** (primary) | Builds and maintains K3OS; develops and tests this binary |
+| **K3OS End User** | Configures K3OS via `config.yaml` and uses the `k3os` CLI |
+| **CI/CD System** | Builds, tests and releases the binary |
 
 ---
 
 ## User Flow
 
 ```text
-Boot Sequence (init mode):
-┌──────────────┐     ┌───────────────┐     ┌──────────────┐     ┌─────────────┐
-│  BIOS/UEFI   │────▶│  /init or     │────▶│ transferroot │────▶│ enterchroot │
-│  loads kernel │     │  /sbin/init   │     │ Relocate()   │     │ Mount()     │
-└──────────────┘     └───────────────┘     └──────────────┘     └─────────────┘
-                                                                       │
-                                                                       ▼
-                                                               ┌─────────────┐
-                                                               │ Shell init  │
-                                                               │ (hand-off)  │
-                                                               └─────────────┘
+Boot (init mode):
+BIOS/UEFI -> kernel -> /init or /sbin/init -> transferroot -> enterchroot
+          -> Go init sequence (internal/boot) -> hand-off to /sbin/init
 
-CLI Usage (user mode):
-┌──────────────┐     ┌───────────────┐     ┌──────────────────────────┐
-│  User runs   │────▶│  k3os <cmd>   │────▶│  rc | config | install  │
-│  k3os binary │     │  or symlink   │     │  | upgrade               │
-└──────────────┘     └───────────────┘     └──────────────────────────┘
+CLI (user mode):
+k3os <cmd> (or symlink) -> rc | config | install | upgrade
 ```
 
-### Detailed User Flows
-
-1. **Boot (init)**: Kernel loads the binary as `/init` (live) or `/sbin/init` (local). The binary relocates the root filesystem from ramfs/tmpfs, remounts root as read-write, mounts the squashfs data image, sets up an overlay filesystem, then hands off to the shell init system.
-
-2. **Run Control (`k3os rc`)**: Early-boot phase that mounts essential filesystems (proc, sys, dev, cgroups), populates device nodes and `/dev/disk/by-label` symlinks (pure Go), sets the hardware clock, configures loopback networking, sets the hostname, and writes resolv.conf.
-
-3. **Configuration (`k3os config`)**: Reads and merges `config.yaml` from multiple sources (system, local, cloud-config data sources, kernel cmdline), then applies configuration in phases:
-   - `--initrd`: modules, sysctls, hostname, write-files, environment, initcmd
-   - `--boot`: data sources, modules, sysctls, hostname, DNS, WiFi, passwords, SSH keys, k3s, write-files, environment, bootcmd
-   - `--install`: k3s with restart
-   - `--dump` / `--dump-json`: output current merged configuration
-
+1. **Boot (init)**: The kernel starts the binary as `/init` (live) or `/sbin/init` (local). It relocates the root filesystem from ramfs/tmpfs, mounts the squashfs image and overlay, pivots into the chroot, then runs the Go init sequence: mounts, device population, mode handling (live/local/disk), config application, finalization, and hand-off to the init system.
+2. **Run control (`k3os rc`)**: Mounts essential filesystems (proc, sys, dev, cgroup v2), populates device nodes and `/dev/disk/by-label` symlinks, sets the hardware clock, brings up loopback, sets the hostname and writes resolv.conf.
+3. **Configuration (`k3os config`)**: Reads and merges `config.yaml` from system, local, `config.d`, cloud-config data sources and kernel cmdline, then applies it in phases (`--initrd`, `--boot`, `--install`) or dumps it (`--dump`, `--dump-json`).
 4. **Installation (`k3os install`)**: Interactive wizard for installing K3OS to disk (hidden in "local" mode).
-
-5. **Upgrade (`k3os upgrade`)**: Copies upgraded components (kernel, rootfs/k3s/k3os) from a source directory to the system root, managing version symlinks (`current`/`previous`), with optional remount, sync, and reboot.
-
----
-
-## User Stories / Use Cases
-
-| ID | Story |
-|----|-------|
-| US-1 | As a distribution maintainer, I want the binary to boot K3OS reliably from both live ISO and local disk installations |
-| US-2 | As an operator, I want to define my system configuration in `config.yaml` and have it applied consistently at boot |
-| US-3 | As an operator, I want to upgrade K3OS components (kernel, rootfs) in-place with automatic rollback support via `previous` symlinks |
-| US-4 | As a distribution maintainer, I want comprehensive tests so I can refactor with confidence |
-| US-5 | As a distribution maintainer, I want the CI pipeline to catch regressions before they reach `master` |
-| US-6 | As a distribution maintainer, I want the codebase modernized to current Go standards and dependencies |
-| US-7 | As an operator, I want the install wizard to guide me through disk installation interactively |
+5. **Upgrade (`k3os upgrade`)**: Copies upgraded components from a source directory, managing `current`/`previous` version symlinks, with optional remount, sync and reboot.
 
 ---
 
-## Features & Requirements
+## Features
 
-### Core Features (Existing)
+| Feature | Status |
+|---------|--------|
+| Multi-personality binary (init, enter-root, CLI) via `reexec` | Implemented |
+| Go init sequence (`internal/boot`, ported from shell) | Implemented |
+| Run control (`rc`) | Implemented |
+| Cloud-config applier phases (init, boot, install, run) | Implemented |
+| Multi-source config merging | Implemented |
+| Component-based OS upgrade with rollback symlinks | Implemented |
+| Interactive installer, including GPT and MBR partition grow | Implemented |
+| Kernel module loading and modalias matching | Implemented |
+| Pure-Go shadow password handling, `/dev` population, loop devices | Implemented |
+| Dependabot dependency updates | Implemented |
+| Add `linux/riscv64` to GoReleaser matrix | Open (`openspec/changes/add-riscv64-build`) |
+| Integrate `whydeadcode` analysis | Open (`openspec/changes/integrate-whydeadcode`) |
 
-| Feature | Description | Status |
-|---------|-------------|--------|
-| **Multi-personality binary** | Single binary acts as init, CLI app, or enter-root based on `argv[0]` via `reexec` | ✅ Implemented |
-| **Init / boot sequence** | `transferroot` → `enterchroot` → hand-off to shell init | ✅ Implemented |
-| **Run control (`rc`)** | Mount essential filesystems, hotplug, clock, loopback, hostname, DNS | ✅ Implemented |
-| **Cloud-config application** | Phase-based applier system (init, boot, install, run) for 12+ config sections | ✅ Implemented |
-| **Config merging** | Multi-source config: system YAML, local YAML, config.d directory, kernel cmdline, cloud-config data sources | ✅ Implemented |
-| **OS upgrade** | Component-based upgrade with version symlink management and optional reboot | ✅ Implemented |
-| **Interactive installer** | CLI wizard for disk installation | ✅ Implemented |
-| **Module loading** | Kernel module loading via `modprobe` and `modalias` matching | ✅ Implemented |
-
-### Modernization Requirements
-
-| Requirement | Priority |
-|-------------|----------|
-| Upgrade Go to ≥1.22 | High |
-| Migrate `urfave/cli` v1 → v3 | Medium |
-| Replace `github.com/pkg/errors` with `fmt.Errorf` + `%w` | Medium |
-| Migrate `moby/moby/pkg/reexec` to `github.com/moby/sys/reexec` | Medium |
-| Evaluate replacing `github.com/rancher/mapper` with standard alternatives | Done |
-
-### Future Enhancements
-
-| Requirement | Priority |
-|-------------|----------|
-| Add `linux/riscv64` to GoReleaser build matrix | Low |
-| Integrate `whydeadcode` analysis (`https://github.com/aarzilli/whydeadcode`) | Low |
-| Create Dependabot configuration for automated dependency updates | Low |
-
-### Testing Requirements
-
-| Requirement | Priority |
-|-------------|----------|
-| Add unit tests for `internal/config` (read, write, merge, coerce) | High |
-| Add unit tests for `internal/cc` applier functions | High |
-| Add unit tests for `internal/system` component management | High |
-| Introduce interfaces for OS-dependent operations (mount, modprobe, file I/O) to enable mocking | High |
-| Standardize on `testify` for assertions and mocking | High |
-| Achieve ≥60% coverage across `internal/` packages | Medium |
+Testing layers: unit tests (see [unit_testing_guideline.md](unit_testing_guideline.md)), Docker e2e (`make e2e`), QEMU integration (`make qemu-integration*`).
 
 ---
 
 ## Out of Scope
 
-- **Kernel build**: Occurs in a separate repository
-- **Root filesystem assembly**: Occurs in a separate repository
-- **Final K3OS distribution image build**: Occurs in a separate repository
-- **Shell init system**: Currently external; may be incorporated in a future phase after modernization
-- **K3s itself**: K3OS installs/configures k3s but does not build it
+- Kernel build, root filesystem assembly and distribution image build (separate repositories)
+- Building k3s itself (K3OS installs and configures it)
 
 ---
 
@@ -145,31 +84,28 @@ CLI Usage (user mode):
 
 | Constraint | Detail |
 |-----------|--------|
-| **Static binary** | Must compile with `CGO_ENABLED=0` and `-extldflags -static` |
-| **Linux only** | Targets `linux/amd64` and `linux/arm64`; `linux/riscv64` in the future |
-| **Root required** | Most subcommands (`rc`, `config`, `install`, `upgrade`) require root privileges |
-| **Config compatibility** | Existing `config.yaml` schema must remain backward-compatible |
-| **Branching** | Single `master` branch; no `develop` branch |
-| **CI/CD** | CircleCI with `go-semantic-release` and GoReleaser |
-| **License** | Apache-2.0 |
+| Static binary | `CGO_ENABLED=0` and `-extldflags -static` |
+| Linux only | `linux/amd64` and `linux/arm64`; `linux/riscv64` planned |
+| Root required | Most subcommands need root |
+| Config compatibility | Existing `config.yaml` schema remains backward-compatible |
+| Branching | `master` plus short-lived feature branches |
+| CI/CD | CircleCI with `go-semantic-release` and GoReleaser |
+| License | Apache-2.0 |
 
 ---
 
 ## Acceptance Criteria
 
-1. All existing functionality continues to work unchanged
-2. CI pipeline passes: tests, linting, build for all target architectures
-3. Test coverage increases from near-zero to ≥60%
-4. Dependencies are modernized without breaking backward compatibility
-5. Documentation (PRD, technical, architecture, testing guidelines) is complete and accurate
+1. Existing functionality continues to work unchanged
+2. CI passes: unit tests, lint, e2e, QEMU integration, release build for all target architectures
+3. Dependencies stay current without breaking backward compatibility
+4. Docs and OpenSpec specs accurately reflect the code
 
 ---
 
-## Metrics / KPIs
+## Metrics
 
 | Metric | Target |
 |--------|--------|
-| Unit test coverage | ≥60% across `internal/` |
-| CI pass rate | ≥95% on `master` |
-| Build time | <5 minutes for full CI pipeline |
+| CI pass rate | At least 95% on `master` |
 | Open lint issues | 0 on `master` |
