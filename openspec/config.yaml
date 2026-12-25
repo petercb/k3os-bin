@@ -1,0 +1,29 @@
+schema: spec-driven
+
+context: |
+  Go project (k3os-bin) producing one static Linux-only binary for linux/amd64 and linux/arm64
+  (CGO_ENABLED=0). Code runs as PID 1 / early boot, so behaviour changes can brick a node.
+  Build, test, lint commands and conventions are in AGENTS.md.
+  Tests need Linux (use Docker golang:1 on macOS). Follow TDD with testify and the injected
+  interfaces in internal/iface. config.yaml format must stay backward compatible.
+  Commits use Conventional Commits; single `master` branch.
+  Behaviour-neutral work (tooling, refactors, dependency swaps) should set skip_specs: true.
+
+rules:
+  tasks:
+    - Write tests first; include the exact verification commands (make test via Docker on macOS, make lint)
+    - Call out any QEMU integration test (make qemu-integration*) that must be run for boot-path changes
+  design:
+    - State which internal/iface interfaces are added or changed and how the change is mocked in tests
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

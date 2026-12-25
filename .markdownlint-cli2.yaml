@@ -7,5 +7,4 @@ config:
 fix: true
 ignores:
   - docs/*
-  - tasks/*
-  - .kiro/**
+  - openspec/**

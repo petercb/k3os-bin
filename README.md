@@ -13,5 +13,26 @@ sequence, from mounting filesystems and detecting the boot mode through to
 handing off control to `/sbin/init`. This replaces the legacy shell scripts
 with a testable, type-safe Go implementation.
 
-See [docs/spec-port-init-scripts.md](docs/spec-port-init-scripts.md) for the
-full specification.
+See [openspec/specs/boot-init-sequence/spec.md](openspec/specs/boot-init-sequence/spec.md)
+for the full specification.
+
+## Development
+
+The Makefile wraps the common tasks (Linux is required to run the full test
+suite; use Docker on macOS, see [docs/unit_testing_guideline.md](docs/unit_testing_guideline.md)):
+
+```bash
+make build   # static k3os binary
+make test    # unit tests with race detector
+make lint    # golangci-lint
+make e2e     # Docker end-to-end tests
+make qemu-integration  # QEMU boot test (see integration/qemu/README.md)
+```
+
+Further reading:
+
+- [docs/PRD.md](docs/PRD.md) - scope and goals
+- [docs/technical.md](docs/technical.md) - conventions and package layout
+- [docs/architecture.mermaid](docs/architecture.mermaid) - architecture diagram
+- `openspec/specs/` - current behavioural specs; `openspec/changes/` - in-flight work
+- [AGENTS.md](AGENTS.md) - guidance for AI coding agents
