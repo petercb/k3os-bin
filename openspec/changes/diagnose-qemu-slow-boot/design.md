@@ -122,9 +122,9 @@ Conclusions:
 - Ruled out earlier: KVM availability, `crypto/rand`, the disk handler and
   partition grow, pre-chroot work.
 
-Open decision for the owner: whether to raise `QEMU_TIMEOUT` as a stopgap until
-`speed-up-modalias-loading` lands. The temporary 1200s / `loglevel=7` settings
-were removed again; the jobs are back at 600s.
+Decision (owner): raise `QEMU_TIMEOUT` to 900s on all three QEMU jobs (with
+`no_output_timeout` 20m) as a stopgap until `speed-up-modalias-loading` lands.
+The temporary 1200s / `loglevel=7` diagnostic settings were removed again.
 
 ### Tooling bugs found while diagnosing
 

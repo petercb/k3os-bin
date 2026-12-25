@@ -20,3 +20,4 @@
 - [ ] 4.1 `make test` (Docker `golang:1` on macOS), `make lint`
 - [ ] 4.2 Run the three `make qemu-integration*` jobs several times; `rc.hotplug.modaliases` should drop from minutes to seconds in the phase table and the jobs should no longer approach the 600s cap
 - [ ] 4.3 Compare the set of modules loaded before and after in a QEMU boot (`/proc/modules`)
+- [ ] 4.4 Return `QEMU_TIMEOUT` to 600 (and `no_output_timeout` to 15m) in `.circleci/config.yml` for the three QEMU jobs; the 900s stopgap was added for the slow modalias loading

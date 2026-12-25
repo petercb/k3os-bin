@@ -20,5 +20,5 @@
 
 - [x] 4.1 Marker data from three traced runs (live, disk, MBR) all point at `rc.hotplug.modaliases` (171–585s, versus ~6s for the rest of init); no further runs needed to identify the phase
 - [x] 4.2 Findings recorded in design.md; the fix is the separate change `speed-up-modalias-loading`
-- [x] 4.3 Temporary CI overrides removed (back to 600s). Whether to raise the cap as a stopgap until `speed-up-modalias-loading` lands is left to the owner
+- [x] 4.3 Temporary diagnostic overrides removed. Stopgap agreed with the owner: `QEMU_TIMEOUT` 900s (`no_output_timeout` 20m) on all three QEMU jobs until `speed-up-modalias-loading` lands
 - [ ] 4.4 Run `make test` (Docker `golang:1` on macOS), `make lint`, and the three `make qemu-integration*` targets in CI
