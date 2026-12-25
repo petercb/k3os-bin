@@ -161,6 +161,19 @@ func TestTracer_DisableResetsState(t *testing.T) {
 	assert.Empty(t, env[envLog])
 }
 
+func TestTracer_ResumeEnabledByHarnessVariable(t *testing.T) {
+	// The kernel passes dot-free "NAME=value" command line arguments to init
+	// as environment variables, which works before /proc is mounted.
+	env := fakeEnv{envTrigger: "1"}
+	tr := newTestTracer(env)
+
+	tr.Resume()
+	tr.Mark("a")
+
+	assert.Equal(t, []string{"name=a event=mark uptime=1.000"}, tr.Lines())
+	assert.NotEmpty(t, env[envLog], "markers are persisted for the next re-exec")
+}
+
 func TestTracer_ResumeOnlyWhenPropagated(t *testing.T) {
 	t.Run("nothing in environment stays disabled", func(t *testing.T) {
 		env := fakeEnv{}

@@ -2,7 +2,7 @@
 
 ### Requirement: Phase timing on serial
 
-When `k3os.test_mode` is set, init SHALL write one `K3OS_PHASE name=<phase> event=<start|end> uptime=<seconds>` line to the serial console at the start and end of each boot phase: pre-chroot relocation, enter-root, each bootstrap step, each `rc.Run` sub-step, mode detection, the mode handler and finalization. Without `k3os.test_mode` init SHALL NOT emit these lines. The QEMU harness scripts SHALL print a per-phase duration table derived from these lines after every run, whether it passed or failed.
+When test mode is requested (`k3os.test_mode` on the kernel command line, or `K3OS_PHASE_TRACE` in init's environment, which the QEMU harness scripts set by putting `K3OS_PHASE_TRACE=1` on the kernel command line so that it works before `/proc` is mounted), init SHALL write one `K3OS_PHASE name=<phase> event=<start|end> uptime=<seconds>` line to the serial console at the start and end of each boot phase: pre-chroot relocation, enter-root, each bootstrap step, each `rc.Run` sub-step, mode detection, the mode handler and finalization. Without `k3os.test_mode` init SHALL NOT emit these lines. The QEMU harness scripts SHALL print a per-phase duration table derived from these lines after every run, whether it passed or failed.
 
 #### Scenario: Slow phase visible
 
@@ -11,7 +11,7 @@ When `k3os.test_mode` is set, init SHALL write one `K3OS_PHASE name=<phase> even
 
 #### Scenario: Production boot
 
-- **WHEN** the kernel command line has no `k3os.test_mode`
+- **WHEN** the kernel command line has neither `k3os.test_mode` nor `K3OS_PHASE_TRACE`
 - **THEN** no `K3OS_PHASE` lines are written
 
 ### Requirement: Timeout reporting

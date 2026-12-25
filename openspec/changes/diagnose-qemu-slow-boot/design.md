@@ -49,9 +49,16 @@ available on these executors); guessing at a fix before the data exists.
   a `K3OS_PHASE_LOG` variable mirrors the recorded markers so each new process
   continues the same list. `phase.Resume` enables tracing in a child only when
   that variable is present, so a production process never turns it on.
-- **Gate on `k3os.test_mode`** (`phase.Enable` from `main.setupPhaseTrace`).
-  Disabled, every call is a no-op and the environment is untouched, so
-  production output is unchanged.
+- **Gate on test mode** (`main.setupPhaseTrace`). Disabled, every call is a
+  no-op and the environment is untouched, so production output is unchanged.
+  Two triggers: `k3os.test_mode` read from `/proc/cmdline`, and the
+  `K3OS_PHASE_TRACE` environment variable. The first CI run on this branch
+  produced no markers at all, because `initrd()` checked the command line
+  before `postChroot()` mounted `/proc`. Fixes: re-check right after the proc
+  mount, and have the scripts pass `K3OS_PHASE_TRACE=1` on the kernel command
+  line (the kernel gives dot-free `NAME=value` arguments to init as
+  environment variables, so it works before `/proc` exists and so also covers
+  the pre-chroot phases).
 - **Marker format:** one line per boundary, e.g.
   `K3OS_PHASE name=<phase> event=<start|end> uptime=<seconds.fraction>`, easy to
   grep and diff between fast and slow runs. Parsed by the harness script to
@@ -69,13 +76,10 @@ available on these executors); guessing at a fix before the data exists.
 
 ## Risks / Trade-offs
 
-- **Pre-chroot enablement is unverified.** `setupPhaseTrace` reads
-  `/proc/cmdline` at the top of `initrd()`. `enterchroot` already relies on
-  `/proc/cmdline` pre-chroot for `k3os.debug`, so it should work, but if `/proc`
-  is not mounted yet the pre-chroot markers are lost and tracing starts at
-  `postchroot.start`. Even then the first post-chroot marker's uptime is the
-  total time spent before it, which still separates "slow before bootstrap"
-  from "slow inside it". Confirm on the first CI run.
+- **Whether `/proc` exists pre-chroot is still unverified**, which is why the
+  environment trigger exists. The first post-chroot marker's uptime is also the
+  total time spent before it, which separates "slow before bootstrap" from
+  "slow inside it" even if some pre-chroot markers are missing.
 - Markers are mirrored into the process environment (a few KB). Only in test
   mode.
 - Extra serial output slows the TCG guest slightly; markers are few (~30 lines).

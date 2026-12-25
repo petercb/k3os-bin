@@ -82,6 +82,17 @@ out="$(report_timeout "${TMP}/empty.log" 600)"
 assert_contains "timeout without markers says so" "${out}" "no K3OS_PHASE markers"
 assert_not_contains "timeout is not reported as a crash" "${out}" "No test results"
 
+# The kernel passes dot-free NAME=value arguments to init as environment
+# variables; every run script must use that to switch phase tracing on.
+for script in run-qemu.sh run-qemu-disk.sh run-qemu-disk-mbr.sh; do
+    if grep -q -- '-append .*K3OS_PHASE_TRACE=1' "${SCRIPT_DIR}/${script}"; then
+        echo "ok   - ${script} enables phase tracing"
+    else
+        echo "FAIL - ${script} does not pass K3OS_PHASE_TRACE=1 on the kernel command line"
+        FAILURES=$((FAILURES + 1))
+    fi
+done
+
 if ((FAILURES > 0)); then
     echo "${FAILURES} failure(s)"
     exit 1

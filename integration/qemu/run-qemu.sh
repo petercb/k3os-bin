@@ -56,7 +56,7 @@ timeout --foreground --signal=KILL "${TIMEOUT}" qemu-system-x86_64 \
     -rtc base=utc,clock=rt \
     -kernel "${KERNEL}" \
     -initrd "${INITRD}" \
-    -append "console=ttyS0 loglevel=4 printk.devkmsg=on k3os.mode=live k3os.test_mode k3os.test_expected_mode=live k3os.debug ${QEMU_APPEND_EXTRA:-}" \
+    -append "console=ttyS0 loglevel=4 printk.devkmsg=on k3os.mode=live k3os.test_mode k3os.test_expected_mode=live k3os.debug K3OS_PHASE_TRACE=1 ${QEMU_APPEND_EXTRA:-}" \
     -nographic \
     -serial "file:${SERIAL_LOG}" \
     -no-reboot

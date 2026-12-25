@@ -21,6 +21,12 @@ import (
 // envLog is the environment variable that carries markers across re-execs.
 const envLog = "K3OS_PHASE_LOG"
 
+// envTrigger enables tracing when set in init's environment. The QEMU harness
+// adds "K3OS_PHASE_TRACE=1" to the kernel command line; the kernel hands
+// dot-free NAME=value arguments to init as environment variables, so this works
+// before /proc is mounted, unlike reading k3os.test_mode from /proc/cmdline.
+const envTrigger = "K3OS_PHASE_TRACE"
+
 // linePrefix starts every line written to the sink.
 const linePrefix = "K3OS_PHASE "
 
@@ -68,10 +74,11 @@ func (t *Tracer) Disable() {
 	_ = t.setenv(envLog, "")
 }
 
-// Resume enables tracing only if an earlier process of this boot left markers
-// in the environment, i.e. only if tracing was enabled upstream.
+// Resume enables tracing if the harness asked for it (K3OS_PHASE_TRACE) or an
+// earlier process of this boot left markers in the environment, i.e. only if
+// tracing was enabled upstream. Otherwise it does nothing.
 func (t *Tracer) Resume() {
-	if t.getenv(envLog) != "" {
+	if t.getenv(envTrigger) != "" || t.getenv(envLog) != "" {
 		t.Enable()
 	}
 }

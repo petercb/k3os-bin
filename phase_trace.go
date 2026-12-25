@@ -19,9 +19,10 @@ var (
 )
 
 // setupPhaseTrace enables boot-phase markers for the QEMU integration tests.
-// Tracing turns on when k3os.test_mode is on the kernel command line, or when
-// an earlier process of this boot (before one of the init re-execs) already
-// enabled it. Production boots never enable it and pay no cost.
+// Tracing turns on when k3os.test_mode is on the kernel command line, when the
+// harness set K3OS_PHASE_TRACE in init's environment (usable before /proc is
+// mounted), or when an earlier process of this boot (before one of the init
+// re-execs) already enabled it. Production boots never enable it and pay no cost.
 func setupPhaseTrace(cl iface.CmdlineParser) {
 	phase.Resume()
 	if cl.Contains("k3os.test_mode") {
