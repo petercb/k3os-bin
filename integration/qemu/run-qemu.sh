@@ -8,6 +8,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=lib-report.sh
+source "${SCRIPT_DIR}/lib-report.sh"
 CACHE_DIR="${SCRIPT_DIR}/.cache"
 
 KERNEL="${CACHE_DIR}/k3os-vmlinuz-amd64.img"
@@ -54,7 +56,7 @@ timeout --foreground --signal=KILL "${TIMEOUT}" qemu-system-x86_64 \
     -rtc base=utc,clock=rt \
     -kernel "${KERNEL}" \
     -initrd "${INITRD}" \
-    -append "console=ttyS0 loglevel=4 printk.devkmsg=on k3os.mode=live k3os.test_mode k3os.test_expected_mode=live k3os.debug" \
+    -append "console=ttyS0 loglevel=4 printk.devkmsg=on k3os.mode=live k3os.test_mode k3os.test_expected_mode=live k3os.debug ${QEMU_APPEND_EXTRA:-}" \
     -nographic \
     -serial "file:${SERIAL_LOG}" \
     -no-reboot
@@ -63,6 +65,13 @@ set -e
 
 echo ""
 echo "==> QEMU exited with code ${QEMU_EXIT}"
+
+print_phase_table "${SERIAL_LOG}"
+if qemu_timed_out "${QEMU_EXIT}"; then
+    echo ""
+    report_timeout "${SERIAL_LOG}" "${TIMEOUT}"
+    exit "${EXIT_TIMEOUT}"
+fi
 
 # Parse results from serial output
 echo "==> Parsing test results..."

@@ -23,6 +23,7 @@ import (
 	"github.com/petercb/k3os-bin/internal/modalias"
 	"github.com/petercb/k3os-bin/internal/mount"
 	"github.com/petercb/k3os-bin/internal/namespace"
+	"github.com/petercb/k3os-bin/internal/phase"
 	"github.com/u-root/u-root/pkg/libinit"
 	cli "github.com/urfave/cli/v3"
 	"golang.org/x/sys/unix"
@@ -32,12 +33,21 @@ import (
 // hostname, resolv.conf). It is called by the bootstrap phase in-process
 // and also by the CLI action when invoked as "k3os rc".
 func Run() error {
-	doMounts()
-	doHotplug()
-	doClock()
-	doLoopback()
-	doHostname()
-	doResolvConf()
+	for _, step := range []struct {
+		name string
+		fn   func()
+	}{
+		{"rc.mounts", doMounts},
+		{"rc.hotplug", doHotplug},
+		{"rc.clock", doClock},
+		{"rc.loopback", doLoopback},
+		{"rc.hostname", doHostname},
+		{"rc.resolvconf", doResolvConf},
+	} {
+		endPhase := phase.Begin(step.name)
+		step.fn()
+		endPhase()
+	}
 	return nil
 }
 
@@ -225,7 +235,9 @@ func doHotplug() {
 	// This ensures drivers (e.g., virtio_blk, ext4) are loaded before we
 	// attempt to probe block devices for filesystem labels. Without this,
 	// devices may not yet appear in /sys/class/block when devpopulate runs.
+	endPhase := phase.Begin("rc.hotplug.modaliases")
 	modaliases(glob("/sys/bus/*/devices/*/modalias")...)
+	endPhase()
 
 	// Trigger USB uevent replay for hotplug devices.
 	devices := "/sys/devices"
@@ -247,7 +259,10 @@ func doHotplug() {
 	//
 	// NOTE: modaliases() must run before this to ensure drivers are loaded
 	// and devices are visible in sysfs.
-	if err := devpopulate.PopulateDev(devpopulate.DefaultOptions()); err != nil {
+	endPhase = phase.Begin("rc.hotplug.devpopulate")
+	err := devpopulate.PopulateDev(devpopulate.DefaultOptions())
+	endPhase()
+	if err != nil {
 		log.Printf("Failed to populate /dev: %v", err)
 	}
 }

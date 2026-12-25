@@ -16,11 +16,11 @@ When `k3os.test_mode` is set, init SHALL write one `K3OS_PHASE name=<phase> even
 
 ### Requirement: Timeout reporting
 
-Each QEMU harness script SHALL report a QEMU run killed by its `timeout` (QEMU exit status 137) as "QEMU timed out after N seconds", SHALL print the last `K3OS_PHASE` marker found in the serial log (or state that none was found), and SHALL exit with status 3. Exit status 2 SHALL be reserved for a run where QEMU exited on its own but no test results were found.
+Each QEMU harness script SHALL report a QEMU run stopped by its `timeout` (exit status 124, or 137 when the process was killed) as "QEMU timed out after N seconds", SHALL print the last `K3OS_PHASE` marker found in the serial log (or state that none was found), and SHALL exit with status 3. Exit status 2 SHALL be reserved for a run where QEMU exited on its own but no test results were found.
 
 #### Scenario: Guest too slow
 
-- **WHEN** the guest has not powered off when the timeout expires
+- **WHEN** the guest has not powered off when the timeout expires and `timeout` exits 124
 - **THEN** the script prints the timeout message and the last phase marker and exits 3
 
 #### Scenario: Guest crashed

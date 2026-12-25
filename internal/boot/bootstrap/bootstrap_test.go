@@ -7,6 +7,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/petercb/k3os-bin/internal/phase"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -465,4 +466,21 @@ func TestRun_StopsOnFirstError(t *testing.T) {
 	// No other methods should have been called
 	mnt.AssertNotCalled(t, "Mount", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	cmd.AssertNotCalled(t, "Run", mock.Anything)
+}
+
+// Not parallel: uses the process-wide phase tracer.
+func TestRun_RecordsPhaseMarkers(t *testing.T) {
+	phase.Enable()
+	t.Cleanup(phase.Disable)
+
+	fs := &MockFileSystem{}
+	b := &Bootstrapper{FS: fs, Mounter: &MockMounter{}, Cmd: &MockCommandRunner{}, KernelVersion: "5.15.0"}
+	fs.On("MkdirAll", "/etc", os.FileMode(0o755)).Return(errors.New("etc failed"))
+
+	require.Error(t, b.Run())
+
+	lines := phase.Lines()
+	require.Len(t, lines, 2, "start and end are recorded even when the step fails")
+	assert.Contains(t, lines[0], "name=bootstrap.SetupEtc event=start")
+	assert.Contains(t, lines[1], "name=bootstrap.SetupEtc event=end")
 }

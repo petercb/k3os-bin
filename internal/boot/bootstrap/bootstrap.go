@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/petercb/k3os-bin/internal/iface"
+	"github.com/petercb/k3os-bin/internal/phase"
 	"github.com/petercb/k3os-bin/internal/system"
 )
 
@@ -286,7 +287,10 @@ func (b *Bootstrapper) Run() error {
 
 	for _, step := range steps {
 		slog.Info("bootstrap: running step", "step", step.name)
-		if err := step.fn(); err != nil {
+		endPhase := phase.Begin("bootstrap." + step.name)
+		err := step.fn()
+		endPhase()
+		if err != nil {
 			return fmt.Errorf("bootstrap %s: %w", step.name, err)
 		}
 	}

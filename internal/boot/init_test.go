@@ -4,9 +4,11 @@ package boot
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/petercb/k3os-bin/internal/iface"
+	"github.com/petercb/k3os-bin/internal/phase"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -283,4 +285,36 @@ type fakeModeHandlerOrdered struct {
 func (f *fakeModeHandlerOrdered) Execute() error {
 	*f.order = append(*f.order, f.name)
 	return nil
+}
+
+// Not parallel: uses the process-wide phase tracer.
+func TestInit_Run_RecordsPhaseMarkers(t *testing.T) {
+	phase.Enable()
+	t.Cleanup(phase.Disable)
+
+	var order []string
+	initOrch := &Init{
+		Bootstrap:    &fakeBootstrapperOrdered{order: &order, name: "bootstrap"},
+		ModeDetector: func() (string, error) { return "disk", nil },
+		ModeRegistry: func(_ string) (ModeHandler, error) {
+			return &fakeModeHandlerOrdered{order: &order, name: "handler"}, nil
+		},
+		Finalizer:  &fakeFinalizerOrdered{order: &order, name: "finalizer"},
+		ExecFunc:   func(_ string, _ []string, _ []string) error { return nil },
+		Cmdline:    &mockCmdlineParser{},
+		RescueFunc: func() error { return nil },
+	}
+
+	initOrch.Run()
+
+	var got []string
+	for _, l := range phase.Lines() {
+		got = append(got, strings.Join(strings.Fields(l)[:2], " "))
+	}
+	assert.Equal(t, []string{
+		"name=init.bootstrap event=start", "name=init.bootstrap event=end",
+		"name=init.mode_detection event=start", "name=init.mode_detection event=end",
+		"name=init.mode_handler event=start", "name=init.mode_handler event=end",
+		"name=init.finalize event=start", "name=init.finalize event=end",
+	}, got)
 }

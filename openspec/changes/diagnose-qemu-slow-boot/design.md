@@ -30,24 +30,38 @@ available on these executors); guessing at a fix before the data exists.
 ## Decisions
 
 - **Phase markers go to `/dev/ttyS0` directly in test mode**, like the
-  verifier does, rather than through stdout/stderr or `/dev/kmsg`.
-  Open question to verify first: pre-chroot there may be no `/dev/ttyS0`
-  (devtmpfs is mounted later). If so, either mknod the node in the test
-  initramfs (`build-initramfs.sh`) or buffer markers in memory and flush them
-  once `/dev` exists, recording uptime (`/proc/uptime` or monotonic clock) at
-  capture time. Prefer the initramfs node; it is test-only and has no effect
-  on production.
-- **Gate on `k3os.test_mode`** so production output is unchanged. Implement as a
-  small injected `PhaseLogger`/hook (interface in `internal/iface` if shared
-  across packages) with a no-op default, so unit tests can assert the markers
-  without a serial device.
+  verifier does, rather than through stdout/stderr or `/dev/kmsg`. The device
+  may not exist yet pre-chroot (devtmpfs is mounted later), so the sink is
+  opened lazily: markers are kept in memory and written, in order, as soon as
+  the open succeeds (on any later marker, or on the explicit flush before the
+  verifier prints results). Each marker carries its own capture-time uptime
+  (`CLOCK_BOOTTIME`, the kernel log's time base), so late writing loses nothing.
+  No initramfs change is needed. The device is opened `O_NOCTTY` so it never
+  becomes PID 1's controlling terminal.
+- **Process-wide tracer in a new `internal/phase` package**, not an injected
+  interface. Markers are placed in six packages and across three process
+  images, so threading a dependency through every constructor would be far
+  more invasive than the feature warrants. Tests inject the clock and
+  environment into a `Tracer` instance and use `phase.Disable` to reset the
+  global; tests that touch the global are not `t.Parallel`.
+- **Markers survive the init re-execs through the environment.** The init
+  binary execs itself three times (transferroot, enter-root, `/init`);
+  a `K3OS_PHASE_LOG` variable mirrors the recorded markers so each new process
+  continues the same list. `phase.Resume` enables tracing in a child only when
+  that variable is present, so a production process never turns it on.
+- **Gate on `k3os.test_mode`** (`phase.Enable` from `main.setupPhaseTrace`).
+  Disabled, every call is a no-op and the environment is untouched, so
+  production output is unchanged.
 - **Marker format:** one line per boundary, e.g.
   `K3OS_PHASE name=<phase> event=<start|end> uptime=<seconds.fraction>`, easy to
   grep and diff between fast and slow runs. Parsed by the harness script to
   print a per-phase duration table on every run (pass or fail).
-- **Timeout reporting:** the script checks `QEMU_EXIT` (137 means killed by
-  `timeout`), prints the last phase marker seen (the phase the guest was in
-  when killed) and exits with code 3. Exit 2 keeps meaning "no results but QEMU
+- **Timeout reporting:** the script checks `QEMU_EXIT` for 124 or 137 and
+  prints the last phase marker seen (the phase the guest was in when killed),
+  then exits with code 3. GNU `timeout --signal=KILL` reports **124** when it
+  times out; 137 (128+SIGKILL) only appears when the command itself was killed,
+  so both are treated as a timeout. (Found by running the scripts against a fake
+  `qemu`; the spec first said 137.) Exit 2 keeps meaning "no results but QEMU
   exited on its own".
 - **Timeout value** stays 600s until the data is in. Afterwards either fix the
   slow phase or set the cap from observed worst case plus margin, and say so in
@@ -55,6 +69,15 @@ available on these executors); guessing at a fix before the data exists.
 
 ## Risks / Trade-offs
 
+- **Pre-chroot enablement is unverified.** `setupPhaseTrace` reads
+  `/proc/cmdline` at the top of `initrd()`. `enterchroot` already relies on
+  `/proc/cmdline` pre-chroot for `k3os.debug`, so it should work, but if `/proc`
+  is not mounted yet the pre-chroot markers are lost and tracing starts at
+  `postchroot.start`. Even then the first post-chroot marker's uptime is the
+  total time spent before it, which still separates "slow before bootstrap"
+  from "slow inside it". Confirm on the first CI run.
+- Markers are mirrored into the process environment (a few KB). Only in test
+  mode.
 - Extra serial output slows the TCG guest slightly; markers are few (~30 lines).
 - A `/dev/ttyS0` node created in the initramfs could mask a real missing-device
   bug later; the verifier already falls back to stdout, so keep that fallback.

@@ -32,6 +32,7 @@ import (
 	"github.com/petercb/k3os-bin/internal/loopdev"
 	"github.com/petercb/k3os-bin/internal/mode"
 	"github.com/petercb/k3os-bin/internal/mount"
+	"github.com/petercb/k3os-bin/internal/phase"
 	"github.com/petercb/k3os-bin/internal/transferroot"
 	"github.com/petercb/k3os-bin/internal/virt"
 	cli "github.com/urfave/cli/v3"
@@ -69,6 +70,8 @@ var postChrootSentinel = "/.base"
 var statFunc = os.Stat
 
 func initrd() {
+	setupPhaseTrace(cmdline.New())
+
 	// Detect whether we are running pre-chroot (initramfs) or post-chroot.
 	// After enterchroot pivots root, /.base exists as the put-old directory.
 	if _, err := statFunc(postChrootSentinel); err == nil {
@@ -77,12 +80,18 @@ func initrd() {
 	}
 
 	// Pre-chroot: relocate, remount, and enter the chroot.
+	phase.Mark("prechroot.start")
 	enterchroot.DebugCmdline = "k3os.debug"
+	endPhase := phase.Begin("prechroot.relocate")
 	transferroot.Relocate()
+	endPhase()
 	if err := mount.Mount("", "/", "none", "rw,remount"); err != nil {
 		slog.Error("failed to remount root as rw", "error", err)
 	}
-	if err := enterchroot.Mount("./k3os/data", os.Args, os.Stdout, os.Stderr); err != nil {
+	endPhase = phase.Begin("prechroot.enterchroot")
+	err := enterchroot.Mount("./k3os/data", os.Args, os.Stdout, os.Stderr)
+	endPhase()
+	if err != nil {
 		slog.Error("failed to enter root", "error", err)
 		os.Exit(1)
 	}
@@ -92,6 +101,8 @@ func initrd() {
 // /usr/init shell script. It wires up all real dependencies and calls
 // boot.Init.Run().
 func postChroot() {
+	phase.Mark("postchroot.start")
+
 	// Set PATH early so os.Exec or CommandRunner can find binaries in the rootfs.
 	// This matches the original shell script: export PATH=/bin:/sbin:/usr/bin:/usr/sbin:...
 	_ = os.Setenv("PATH", "/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin")
@@ -219,6 +230,9 @@ func postChroot() {
 				// Fall back to stdout if serial port is unavailable.
 				serialOut = os.Stdout
 			}
+			// Make sure every phase marker reached the serial console
+			// before the results are printed.
+			phase.Flush()
 			v := &testmode.Verifier{
 				StatFunc:     os.Stat,
 				ReadFileFunc: os.ReadFile,
