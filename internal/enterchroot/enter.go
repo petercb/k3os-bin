@@ -21,6 +21,7 @@ import (
 	"github.com/petercb/k3os-bin/internal/iface"
 	"github.com/petercb/k3os-bin/internal/loopdev"
 	"github.com/petercb/k3os-bin/internal/mount"
+	"github.com/petercb/k3os-bin/internal/phase"
 	"golang.org/x/sys/unix"
 )
 
@@ -48,6 +49,9 @@ func Enter() {
 			Level: slog.LevelDebug,
 		})))
 	}
+
+	phase.Resume()
+	phase.Mark("enterroot.start")
 
 	setResourceLimit(unix.RLIMIT_NOFILE, 1048576, 1048576)
 	setResourceLimit(unix.RLIMIT_NPROC, unix.RLIM_INFINITY, unix.RLIM_INFINITY)
@@ -213,6 +217,8 @@ func inFile() (string, uint64, error) {
 }
 
 func run(data string) error {
+	defer phase.Begin("enterroot.run")()
+
 	// TODO: replace github.com/moby/pkg/mountinfo
 	mounted, err := mount.Mounted(data)
 	if err != nil {

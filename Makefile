@@ -1,4 +1,4 @@
-.PHONY: build test lint e2e all qemu-download-kernel qemu-build-initramfs qemu-integration qemu-disk-image qemu-integration-disk qemu-disk-image-mbr qemu-integration-disk-mbr
+.PHONY: build test lint e2e test-qemu-scripts all qemu-download-kernel qemu-build-initramfs qemu-integration qemu-disk-image qemu-integration-disk qemu-disk-image-mbr qemu-integration-disk-mbr
 
 # k3os-kernel release version used for QEMU integration tests.
 # Override via env var: KERNEL_VERSION=v0.112.0 make qemu-integration
@@ -12,6 +12,9 @@ test:
 
 lint:
 	golangci-lint run ./...
+
+test-qemu-scripts:
+	integration/qemu/test-lib-report.sh
 
 e2e:
 	docker build -f e2e/Dockerfile.e2e -t k3os-e2e .
