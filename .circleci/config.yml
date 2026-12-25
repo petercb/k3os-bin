@@ -155,13 +155,9 @@ jobs:
           command: make build
       - run:
           name: Run QEMU Disk Mode (MBR Grow) Integration Tests
-          no_output_timeout: 30m
+          no_output_timeout: 15m
           environment:
-            # TEMPORARY diagnostics for the slow/flaky MBR guest boot
-            # (openspec change diagnose-qemu-slow-boot): longer cap to see
-            # whether slow boots finish, plus kernel timestamps.
-            QEMU_TIMEOUT: "1200"
-            QEMU_APPEND_EXTRA: "loglevel=7 printk.time=1"
+            QEMU_TIMEOUT: "600"
           command: make qemu-integration-disk-mbr
       - store_artifacts:
           path: integration/qemu/.cache/serial-output-disk-mbr.log

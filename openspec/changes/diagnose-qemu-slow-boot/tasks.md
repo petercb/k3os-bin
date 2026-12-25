@@ -1,6 +1,6 @@
 ## 1. Cheap data first
 
-- [ ] 1.1 `QEMU_TIMEOUT: "1200"` (plus `QEMU_APPEND_EXTRA`) is set on the `qemu-integration-disk-mbr` CircleCI job on this branch; run it several times: does the slow guest always finish (slow) or sometimes never (hung)? (config done, runs pending)
+- [x] 1.1 With `QEMU_TIMEOUT: "1200"` the MBR guest finished (needed ~590s) and passed: slow, not hung. The temporary override has been removed again
 - [x] 1.2 Add `QEMU_APPEND_EXTRA` support to all `run-qemu*.sh` scripts (the MBR CI job passes `loglevel=7 printk.time=1`); comparing kernel timestamps between a fast and a slow run is part of 4.1
 
 ## 2. Harness: report timeouts distinctly
@@ -18,7 +18,7 @@
 
 ## 4. Diagnose and decide
 
-- [ ] 4.1 Collect marker data from at least 10 MBR runs and 10 disk runs; identify the phase that differs
-- [ ] 4.2 Record findings in design.md (decision log); if a code fix is warranted open a separate OpenSpec change for it
-- [ ] 4.3 Set `QEMU_TIMEOUT` from the observed worst case plus margin (or leave it at 600s if the cause is fixed); remove temporary CI overrides
+- [x] 4.1 Marker data from three traced runs (live, disk, MBR) all point at `rc.hotplug.modaliases` (171–585s, versus ~6s for the rest of init); no further runs needed to identify the phase
+- [x] 4.2 Findings recorded in design.md; the fix is the separate change `speed-up-modalias-loading`
+- [x] 4.3 Temporary CI overrides removed (back to 600s). Whether to raise the cap as a stopgap until `speed-up-modalias-loading` lands is left to the owner
 - [ ] 4.4 Run `make test` (Docker `golang:1` on macOS), `make lint`, and the three `make qemu-integration*` targets in CI

@@ -82,6 +82,24 @@ out="$(report_timeout "${TMP}/empty.log" 600)"
 assert_contains "timeout without markers says so" "${out}" "no K3OS_PHASE markers"
 assert_not_contains "timeout is not reported as a crash" "${out}" "No test results"
 
+# Disk mode pivots into the disk root and runs the init phases a second time, so
+# the same phase name appears more than once. Each occurrence is its own row.
+REPEAT_LOG="${TMP}/repeat.log"
+{
+    printf 'K3OS_PHASE name=postchroot.start event=mark uptime=4.000\r\n'
+    printf 'K3OS_PHASE name=rc.hotplug event=start uptime=5.000\r\n'
+    printf 'K3OS_PHASE name=rc.hotplug event=end uptime=105.500\r\n'
+    printf 'K3OS_PHASE name=postchroot.start event=mark uptime=110.000\r\n'
+    printf 'K3OS_PHASE name=rc.hotplug event=start uptime=111.000\r\n'
+    printf 'K3OS_PHASE name=rc.hotplug event=end uptime=112.250\r\n'
+} >"${REPEAT_LOG}"
+out="$(print_phase_table "${REPEAT_LOG}")"
+assert_equals "repeated phases give one row per occurrence" "$(grep -c 'rc.hotplug' <<<"${out}")" "2"
+assert_contains "first occurrence keeps its own duration" "${out}" "100.500"
+assert_contains "second occurrence keeps its own duration" "${out}" "1.250"
+assert_equals "repeated marks give one row per occurrence" "$(grep -c 'postchroot.start' <<<"${out}")" "2"
+assert_contains "second mark keeps its own uptime" "${out}" "110.000"
+
 # The kernel passes dot-free NAME=value arguments to init as environment
 # variables; every run script must use that to switch phase tracing on.
 for script in run-qemu.sh run-qemu-disk.sh run-qemu-disk-mbr.sh; do

@@ -199,3 +199,41 @@ func TestTracer_ResumeOnlyWhenPropagated(t *testing.T) {
 		}, tr.Lines())
 	})
 }
+
+func TestTracer_NextProcessDoesNotRewriteFlushedLines(t *testing.T) {
+	env := fakeEnv{}
+
+	first := newTestTracer(env)
+	first.Enable()
+	var firstOut bytes.Buffer
+	first.Attach(func() (io.Writer, error) { return &firstOut, nil })
+	first.Mark("a")
+	first.Mark("b")
+
+	// The re-exec'd process inherits the history through the environment but
+	// must only write what the previous process did not.
+	second := newTestTracer(env)
+	second.Enable()
+	var secondOut bytes.Buffer
+	second.Attach(func() (io.Writer, error) { return &secondOut, nil })
+	second.Mark("c")
+
+	assert.Equal(t, 2, bytes.Count(firstOut.Bytes(), []byte("\n")))
+	assert.Equal(t, "K3OS_PHASE name=c event=mark uptime=1.000\n", secondOut.String())
+}
+
+func TestTracer_NextProcessWritesLinesThePreviousOneCouldNot(t *testing.T) {
+	env := fakeEnv{}
+
+	first := newTestTracer(env)
+	first.Enable()
+	first.Attach(func() (io.Writer, error) { return nil, errors.New("no /dev/ttyS0 yet") })
+	first.Mark("early")
+
+	second := newTestTracer(env)
+	second.Enable()
+	var out bytes.Buffer
+	second.Attach(func() (io.Writer, error) { return &out, nil })
+
+	assert.Equal(t, "K3OS_PHASE name=early event=mark uptime=1.000\n", out.String())
+}

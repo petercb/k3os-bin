@@ -87,3 +87,51 @@ available on these executors); guessing at a fix before the data exists.
   bug later; the verifier already falls back to stdout, so keep that fallback.
 - If the slow step is inside a third-party call with no hook point, phase
   granularity may stop at that call; use sub-step markers around it.
+
+## Decision log
+
+### Diagnosis (2026-12-25)
+
+Phase markers from three CI runs (live, disk, MBR; commit `0d7a425`) show the
+slow guest is dominated by one step, `rc.hotplug.modaliases`, which loads
+kernel modules for every cold-plug device:
+
+| Job | `rc.hotplug.modaliases` (s) | all of `init.bootstrap` (s) | job total |
+|-----|-----------------------------|-----------------------------|-----------|
+| live | 170.9 | 171.2 | 3m50s |
+| disk | 450.9 | 451.2 | 8m40s |
+| MBR | 584.7 | 585.0 | 11m00s |
+
+Everything else in init (pre-chroot, other bootstrap steps, mode detection,
+mode handler, finalize) takes about 6 seconds in total. Pre-chroot is also
+fast: `postchroot.start` is at 4.3–5.9s uptime in every run.
+
+Conclusions:
+
+- The guests are **slow, not hung**. With the temporary 1200s cap the MBR guest
+  needed ~590s and passed; at the original 600s cap such a run sits right at the
+  limit, and one that is slightly slower fails. That is the whole flake.
+- It is **not MBR-specific**. The live job also hit the 600s cap once during
+  this investigation (no markers: it ran on the build before tracing worked).
+  MBR fails most because its runs are the slowest in practice, and the plain
+  disk job was seen at 553s, also close to the limit.
+- Root cause: per-alias `modprobe.Load` in `pault.ag/go/modprobe` walks the
+  module tree and ELF-parses every module for each alias that is not found by
+  filename. Tracked in the separate change `speed-up-modalias-loading`, which is
+  the real fix. Cause and options are in that change.
+- Ruled out earlier: KVM availability, `crypto/rand`, the disk handler and
+  partition grow, pre-chroot work.
+
+Open decision for the owner: whether to raise `QEMU_TIMEOUT` as a stopgap until
+`speed-up-modalias-loading` lands. The temporary 1200s / `loglevel=7` settings
+were removed again; the jobs are back at 600s.
+
+### Tooling bugs found while diagnosing
+
+- Tracing never turned on in the first CI run because `/proc/cmdline` was read
+  before `/proc` was mounted; fixed with the `K3OS_PHASE_TRACE` trigger and a
+  re-check after the proc mount.
+- Each re-exec'd process re-wrote the whole inherited marker history; fixed by
+  carrying a flushed-line count in `K3OS_PHASE_FLUSHED`.
+- `print_phase_table` collapsed repeated phase names (disk mode runs the init
+  phases twice); it now prints one row per occurrence.

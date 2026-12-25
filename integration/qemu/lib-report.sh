@@ -41,6 +41,8 @@ print_phase_table() {
     echo "==> Phase timing (guest uptime, seconds):"
     printf '    %-34s %10s %10s %10s\n' "PHASE" "START" "END" "DURATION"
     awk '
+        # One row per occurrence: a start opens a row, the next end of the same
+        # name closes the most recent open one, a mark is a row of its own.
         {
             name = ""; event = ""; up = ""
             for (i = 2; i <= NF; i++) {
@@ -50,24 +52,25 @@ print_phase_table() {
                 else if (kv[1] == "uptime") up = kv[2]
             }
             if (event == "start") {
-                if (!(name in seen)) { order[++n] = name; seen[name] = 1 }
-                start[name] = up
+                rows++; rname[rows] = name; rstart[rows] = up; rkind[rows] = "span"
+                open[name] = rows
             } else if (event == "end") {
-                if (!(name in seen)) { order[++n] = name; seen[name] = 1 }
-                stop[name] = up
+                if (name in open) { rend[open[name]] = up; delete open[name] }
+                else { rows++; rname[rows] = name; rstart[rows] = "-"; rend[rows] = up; rkind[rows] = "orphan" }
             } else if (event == "mark") {
-                order[++n] = name; mark[name] = up; ismark[name] = 1
+                rows++; rname[rows] = name; rstart[rows] = up; rkind[rows] = "mark"
             }
         }
         END {
-            for (j = 1; j <= n; j++) {
-                p = order[j]
-                if (p in ismark) {
-                    printf "    %-34s %10s %10s %10s\n", p, mark[p], "-", "(mark)"
-                } else if (p in stop) {
-                    printf "    %-34s %10.3f %10.3f %10.3f\n", p, start[p], stop[p], stop[p] - start[p]
+            for (r = 1; r <= rows; r++) {
+                if (rkind[r] == "mark") {
+                    printf "    %-34s %10s %10s %10s\n", rname[r], rstart[r], "-", "(mark)"
+                } else if (rkind[r] == "orphan") {
+                    printf "    %-34s %10s %10s %10s\n", rname[r], "-", rend[r], "(no start)"
+                } else if (r in rend) {
+                    printf "    %-34s %10.3f %10.3f %10.3f\n", rname[r], rstart[r], rend[r], rend[r] - rstart[r]
                 } else {
-                    printf "    %-34s %10.3f %10s %10s\n", p, start[p], "-", "(running)"
+                    printf "    %-34s %10.3f %10s %10s\n", rname[r], rstart[r], "-", "(running)"
                 }
             }
         }

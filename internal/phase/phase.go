@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -26,6 +27,10 @@ const envLog = "K3OS_PHASE_LOG"
 // dot-free NAME=value arguments to init as environment variables, so this works
 // before /proc is mounted, unlike reading k3os.test_mode from /proc/cmdline.
 const envTrigger = "K3OS_PHASE_TRACE"
+
+// envFlushed carries how many of the logged lines have already been written to
+// the sink, so a re-exec'd process does not write the inherited history again.
+const envFlushed = "K3OS_PHASE_FLUSHED"
 
 // linePrefix starts every line written to the sink.
 const linePrefix = "K3OS_PHASE "
@@ -60,6 +65,11 @@ func (t *Tracer) Enable() {
 			t.lines = append(t.lines, l)
 		}
 	}
+
+	t.flushed = 0
+	if n, err := strconv.Atoi(t.getenv(envFlushed)); err == nil && n > 0 {
+		t.flushed = min(n, len(t.lines))
+	}
 }
 
 // Disable turns tracing off and discards all recorded state.
@@ -72,6 +82,7 @@ func (t *Tracer) Disable() {
 	t.flushed = 0
 	t.sink = nil
 	_ = t.setenv(envLog, "")
+	_ = t.setenv(envFlushed, "")
 }
 
 // Resume enables tracing if the harness asked for it (K3OS_PHASE_TRACE) or an
@@ -146,6 +157,8 @@ func (t *Tracer) flushLocked() {
 	if err != nil {
 		return
 	}
+
+	defer func() { _ = t.setenv(envFlushed, strconv.Itoa(t.flushed)) }()
 
 	for t.flushed < len(t.lines) {
 		if _, err := fmt.Fprintf(w, "%s%s\n", linePrefix, t.lines[t.flushed]); err != nil {
