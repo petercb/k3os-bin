@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/petercb/k3os-bin/internal/iface"
+	"github.com/petercb/k3os-bin/internal/phase"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -742,9 +743,9 @@ type fakeDirEntry struct {
 	isDir bool
 }
 
-func (f fakeDirEntry) Name() string        { return f.name }
-func (f fakeDirEntry) IsDir() bool         { return f.isDir }
-func (f fakeDirEntry) Type() os.FileMode   { return 0 }
+func (f fakeDirEntry) Name() string               { return f.name }
+func (f fakeDirEntry) IsDir() bool                { return f.isDir }
+func (f fakeDirEntry) Type() os.FileMode          { return 0 }
 func (f fakeDirEntry) Info() (os.FileInfo, error) { return nil, nil }
 
 func TestCleanup_EmptyMode(t *testing.T) {
@@ -1093,4 +1094,24 @@ func TestTrimNewline(t *testing.T) {
 			assert.Equal(t, tc.expected, trimNewline(tc.input))
 		})
 	}
+}
+
+// Not parallel: uses the process-wide phase tracer.
+func TestFinalizer_Run_RecordsPhaseMarkers(t *testing.T) {
+	phase.Enable()
+	t.Cleanup(phase.Disable)
+
+	fs := &MockFileSystem{}
+	mnt := &MockMounter{}
+	f := &Finalizer{FS: fs, Cmd: &MockCommandRunner{}, Mounter: mnt, Mode: "local", Cmdline: &mockCmdlineParser{raw: ""}}
+	fs.On("Stat", "/.base/boot").Return(nil, os.ErrNotExist)
+	fs.On("Stat", "/.base/k3os/system").Return(nil, os.ErrNotExist)
+	mnt.On("Mounted", "/.base").Return(false, errors.New("mount check failed"))
+
+	require.Error(t, f.Run())
+
+	lines := phase.Lines()
+	require.Len(t, lines, 2)
+	assert.Contains(t, lines[0], "name=finalize.SetupMounts event=start")
+	assert.Contains(t, lines[1], "name=finalize.SetupMounts event=end")
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/petercb/k3os-bin/internal/iface"
+	"github.com/petercb/k3os-bin/internal/phase"
 )
 
 // Finalizer holds dependencies needed to execute the boot finalization phase.
@@ -50,7 +51,10 @@ func (f *Finalizer) Run() error {
 
 	for _, step := range steps {
 		slog.Debug("finalize: running step", "step", step.name)
-		if err := step.fn(); err != nil {
+		endPhase := phase.Begin("finalize." + step.name)
+		err := step.fn()
+		endPhase()
+		if err != nil {
 			return fmt.Errorf("finalize %s: %w", step.name, err)
 		}
 	}

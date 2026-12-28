@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/petercb/k3os-bin/internal/iface"
+	"github.com/petercb/k3os-bin/internal/phase"
 )
 
 // BootstrapRunner runs the bootstrap phase.
@@ -69,7 +70,10 @@ func (i *Init) Run() {
 	})))
 
 	slog.Info("init: running bootstrap")
-	if err := i.Bootstrap.Run(); err != nil {
+	endPhase := phase.Begin("init.bootstrap")
+	err := i.Bootstrap.Run()
+	endPhase()
+	if err != nil {
 		slog.Error("init: bootstrap failed", "error", err)
 		i.rescue()
 		return
@@ -82,13 +86,15 @@ func (i *Init) Run() {
 	// Redirect stdin/stdout/stderr to /dev/console, matching the shell's
 	// exec >/dev/console </dev/console 2>&1 after bootstrap.
 	if i.ConsoleRedirect != nil {
-		if err := i.ConsoleRedirect(); err != nil {
-			slog.Warn("init: console redirect failed", "error", err)
+		if redirectErr := i.ConsoleRedirect(); redirectErr != nil {
+			slog.Warn("init: console redirect failed", "error", redirectErr)
 		}
 	}
 
 	slog.Info("init: detecting boot mode")
+	endPhase = phase.Begin("init.mode_detection")
 	mode, err := i.ModeDetector()
+	endPhase()
 	if err != nil {
 		slog.Error("init: mode detection failed", "error", err)
 		i.rescue()
@@ -109,14 +115,20 @@ func (i *Init) Run() {
 	}
 
 	slog.Info("init: executing mode handler", "mode", mode)
-	if err := handler.Execute(); err != nil {
+	endPhase = phase.Begin("init.mode_handler")
+	err = handler.Execute()
+	endPhase()
+	if err != nil {
 		slog.Error("init: mode handler failed", "error", err, "mode", mode)
 		i.rescue()
 		return
 	}
 
 	slog.Info("init: running boot finalization")
-	if err := i.Finalizer.Run(); err != nil {
+	endPhase = phase.Begin("init.finalize")
+	err = i.Finalizer.Run()
+	endPhase()
+	if err != nil {
 		slog.Error("init: boot finalization failed", "error", err)
 		i.rescue()
 		return
