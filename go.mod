@@ -7,7 +7,7 @@ toolchain go1.27.5
 require (
 	dario.cat/mergo v1.0.2
 	github.com/go-crypt/crypt v0.14.15
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/google/uuid v1.6.0
 	github.com/mattn/go-isatty v0.0.24
 	github.com/moby/sys/reexec v0.1.0
