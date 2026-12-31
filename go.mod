@@ -13,7 +13,7 @@ require (
 	github.com/moby/sys/reexec v0.1.0
 	github.com/otiai10/copy v1.14.1
 	github.com/rekby/mbr v1.2.0
-	github.com/siderolabs/go-blockdevice/v2 v2.0.38
+	github.com/siderolabs/go-blockdevice/v2 v2.0.39
 	github.com/stretchr/testify v1.12.1
 	github.com/u-root/u-root v0.16.0
 	github.com/urfave/cli/v3 v3.16.3
